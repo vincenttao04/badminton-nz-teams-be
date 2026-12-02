@@ -8,21 +8,21 @@ Author: Vincent Tao.
 
 ## Versioning
 
-| Date | Author | Rationale |
-| --- | --- | --- |
-| 23 September 2026 | Vincent Tao | Solution Outline initial draft. |
-| 28 September 2026 | Vincent Tao | Technical Design and Implementation initial drafts. |
-| 24 October 2026 | Vincent Tao | Rescoped around the Phase B first release: round slots, access details, the seed, no matchup or Tie Sheet, no substitutions, manual copy into Tournament Software, and resequenced milestones. |
+| Date              | Author      | Rationale                                                                                                                                                                                      |
+| ----------------- | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 23 September 2026 | Vincent Tao | Solution Outline initial draft.                                                                                                                                                                |
+| 28 September 2026 | Vincent Tao | Technical Design and Implementation initial drafts.                                                                                                                                            |
+| 24 October 2026   | Vincent Tao | Rescoped around the Phase B first release: round slots, access details, the seed, no matchup or Tie Sheet, no substitutions, manual copy into Tournament Software, and resequenced milestones. |
 
 ---
 
 ## Technology Stack
 
-| Area | Technology | Reason |
-| --- | --- | --- |
-| Frontend | TypeScript, React, Next.js | Type safety for a data-heavy UI, with routing and form support. |
-| Backend | Python, FastAPI | Strong request validation, readable business logic, and async support. |
-| Database | PostgreSQL | Relational data model, strong integrity, transactions, and auditability. |
+| Area     | Technology                 | Reason                                                                   |
+| -------- | -------------------------- | ------------------------------------------------------------------------ |
+| Frontend | TypeScript, React, Next.js | Type safety for a data-heavy UI, with routing and form support.          |
+| Backend  | Python, FastAPI            | Strong request validation, readable business logic, and async support.   |
+| Database | PostgreSQL                 | Relational data model, strong integrity, transactions, and auditability. |
 
 Finer-grained technology choices (Pydantic, SQLModel, Alembic, TanStack Query, the OpenAPI-generated client) appear in the sections that use them.
 
@@ -316,66 +316,67 @@ The attribute types above are indicative; the concrete types (including whether 
 
 #### Authentication
 
-| Method | Endpoint | Purpose |
-| --- | --- | --- |
-| POST | `/v1/auth/login` | Sign in (account or team access details) |
-| POST | `/v1/auth/logout` | Sign out |
-| POST | `/v1/auth/recover` | Request account recovery |
-| POST | `/v1/auth/reset` | Reset account password |
+| Method | Endpoint           | Purpose                                  |
+| ------ | ------------------ | ---------------------------------------- |
+| POST   | `/v1/auth/login`   | Sign in (account or team access details) |
+| POST   | `/v1/auth/logout`  | Sign out                                 |
+| POST   | `/v1/auth/recover` | Request account recovery                 |
+| POST   | `/v1/auth/reset`   | Reset account password                   |
 
 #### Tournament and Setup
 
-| Method | Endpoint | Purpose |
-| --- | --- | --- |
-| GET, POST | `/v1/tournaments` | List and create tournaments |
-| GET, PATCH | `/v1/tournaments/{id}` | View and update a tournament |
-| GET | `/v1/tournaments/{id}/dashboard` | Tournament dashboard |
-| CRUD | `/v1/associations` | Manage associations |
-| CRUD | `/v1/teams` | Manage teams |
-| POST | `/v1/teams/{id}/access-details` | Issue or reissue team access details |
-| POST | `/v1/teams/{id}/approved-list` | Seed an Approved Team List (first release) |
-| CRUD | `/v1/users` | Manage users |
-| CRUD | `/v1/role-assignments` | Manage role assignments |
-| GET | `/v1/players` | Retrieve players |
+| Method     | Endpoint                         | Purpose                                    |
+| ---------- | -------------------------------- | ------------------------------------------ |
+| GET, POST  | `/v1/tournaments`                | List and create tournaments                |
+| GET        | `/v1/tournaments/active`         | Running tournaments, for team sign in      |
+| GET, PATCH | `/v1/tournaments/{id}`           | View and update a tournament               |
+| GET        | `/v1/tournaments/{id}/dashboard` | Tournament dashboard                       |
+| CRUD       | `/v1/associations`               | Manage associations                        |
+| CRUD       | `/v1/teams`                      | Manage teams                               |
+| POST       | `/v1/teams/{id}/access-details`  | Issue or reissue team access details       |
+| POST       | `/v1/teams/{id}/approved-list`   | Seed an Approved Team List (first release) |
+| CRUD       | `/v1/users`                      | Manage users                               |
+| CRUD       | `/v1/role-assignments`           | Manage role assignments                    |
+| GET        | `/v1/players`                    | Retrieve players                           |
 
 #### Phase B: Round Slots and Tie Lineup
 
-| Method | Endpoint | Purpose |
-| --- | --- | --- |
-| GET, POST | `/v1/tournaments/{id}/slots` | List and open round slots |
-| PATCH | `/v1/slots/{id}` | Close, reopen, or extend a slot |
-| PUT | `/v1/slots/{id}/teams` | Set which teams may submit |
-| GET, PUT | `/v1/tie-lineups/{id}/draft` | Retrieve and update draft |
-| POST | `/v1/tie-lineups/{id}/check` | Run live validation |
-| POST | `/v1/tie-lineups/{id}/submit` | Submit and run official validation |
-| POST | `/v1/tie-lineups/{id}/approve` | Approve lineup |
-| POST | `/v1/tie-lineups/{id}/mark-copied` | Mark as copied into Tournament Software |
+| Method    | Endpoint                           | Purpose                                 |
+| --------- | ---------------------------------- | --------------------------------------- |
+| GET, POST | `/v1/tournaments/{id}/slots`       | List and open round slots               |
+| PATCH     | `/v1/slots/{id}`                   | Close, reopen, or extend a slot         |
+| PUT       | `/v1/slots/{id}/teams`             | Set which teams may submit              |
+| GET, PUT  | `/v1/tie-lineups/{id}/draft`       | Retrieve and update draft               |
+| POST      | `/v1/tie-lineups/{id}/check`       | Run live validation                     |
+| POST      | `/v1/tie-lineups/{id}/submit`      | Submit and run official validation      |
+| POST      | `/v1/tie-lineups/{id}/approve`     | Approve lineup                          |
+| POST      | `/v1/tie-lineups/{id}/mark-copied` | Mark as copied into Tournament Software |
 
 #### Phase A: Ranked Team List
 
-| Method | Endpoint | Purpose |
-| --- | --- | --- |
-| GET, PUT | `/v1/ranked-team-lists/{id}/draft` | Retrieve and update draft |
-| POST | `/v1/ranked-team-lists/{id}/check` | Run live validation |
-| POST | `/v1/ranked-team-lists/{id}/submit` | Submit and run official validation |
-| POST | `/v1/ranked-team-lists/{id}/release` | Release the submitted list |
-| POST | `/v1/ranked-team-lists/{id}/approve` | Approve list |
-| POST | `/v1/ranked-team-lists/{id}/protests` | Lodge protest |
-| POST | `/v1/protests/{id}/resolve` | Resolve protest |
+| Method   | Endpoint                              | Purpose                            |
+| -------- | ------------------------------------- | ---------------------------------- |
+| GET, PUT | `/v1/ranked-team-lists/{id}/draft`    | Retrieve and update draft          |
+| POST     | `/v1/ranked-team-lists/{id}/check`    | Run live validation                |
+| POST     | `/v1/ranked-team-lists/{id}/submit`   | Submit and run official validation |
+| POST     | `/v1/ranked-team-lists/{id}/release`  | Release the submitted list         |
+| POST     | `/v1/ranked-team-lists/{id}/approve`  | Approve list                       |
+| POST     | `/v1/ranked-team-lists/{id}/protests` | Lodge protest                      |
+| POST     | `/v1/protests/{id}/resolve`           | Resolve protest                    |
 
 #### Phase A: Player Points
 
-| Method | Endpoint | Purpose |
-| --- | --- | --- |
-| POST | `/v1/points/snapshots` | Load Player Points |
-| GET | `/v1/points/snapshots/{id}` | Retrieve a snapshot |
+| Method | Endpoint                    | Purpose             |
+| ------ | --------------------------- | ------------------- |
+| POST   | `/v1/points/snapshots`      | Load Player Points  |
+| GET    | `/v1/points/snapshots/{id}` | Retrieve a snapshot |
 
 #### Other
 
-| Method | Endpoint | Purpose |
-| --- | --- | --- |
-| GET | `/v1/tournaments/{id}/audit` | Retrieve audit history |
-| WS | `/v1/tournaments/{id}/stream` | Real-time status updates |
+| Method | Endpoint                      | Purpose                  |
+| ------ | ----------------------------- | ------------------------ |
+| GET    | `/v1/tournaments/{id}/audit`  | Retrieve audit history   |
+| WS     | `/v1/tournaments/{id}/stream` | Real-time status updates |
 
 ### Request and Response Models
 
@@ -422,16 +423,16 @@ Failing check (a Phase B example):
 
 The application uses the Next.js App Router with role-protected routes.
 
-| Area | Route |
-| --- | --- |
-| Authentication | `/login`, `/recover`, `/reset` |
-| Tournament, Dashboard | `/tournaments`, `/tournaments/[id]` |
-| Round Slots (Phase B) | `/tournaments/[id]/slots` |
-| Tie Lineup (Phase B) | `/tournaments/[id]/slots/[slotId]/lineup/[teamId]` |
-| Review and Handoff (Phase B) | `/tournaments/[id]/slots/[slotId]` |
-| Ranked Team List (Phase A) | `/tournaments/[id]/lists/[teamId]` |
-| Review and Protest (Phase A) | `/tournaments/[id]/lists` |
-| Administration | `/admin` |
+| Area                         | Route                                              |
+| ---------------------------- | -------------------------------------------------- |
+| Authentication               | `/login`, `/recover`, `/reset`                     |
+| Tournament, Dashboard        | `/tournaments`, `/tournaments/[id]`                |
+| Round Slots (Phase B)        | `/tournaments/[id]/slots`                          |
+| Tie Lineup (Phase B)         | `/tournaments/[id]/slots/[slotId]/lineup/[teamId]` |
+| Review and Handoff (Phase B) | `/tournaments/[id]/slots/[slotId]`                 |
+| Ranked Team List (Phase A)   | `/tournaments/[id]/lists/[teamId]`                 |
+| Review and Protest (Phase A) | `/tournaments/[id]/lists`                          |
+| Administration               | `/admin`                                           |
 
 ### Component Structure
 
@@ -546,13 +547,13 @@ flowchart LR
 
 ### Milestones
 
-| Milestone | Deliverable |
-| --- | --- |
-| M1: Foundation | Repositories, local database, CI, schema and migrations, the Phase B rules engine, tournament setup, sign-in with access details, and the first-release seed of teams, access details, and Approved Team Lists. |
-| M2: Phase B end-to-end | Round slots (open, close, reopen, extend, and selective teams), Tie Lineup building, live and final checks, submission, and the official review and copy into Tournament Software, plus the shared builder and usability foundation. |
-| M3: Hardening | Security, testing, monitoring, reliability, backups, and staging testing. |
-| M4: First-release launch | Production deployment, final user acceptance testing, and the manual fallback. This launches the Phase B first release. |
-| M5: Phase A end-to-end (later release) | Player Points, Ranked Team List building, live checks, submission, release, protest, and approval, replacing the seed. Reuses the hardening and deployment pipeline from M3 and M4. |
+| Milestone                              | Deliverable                                                                                                                                                                                                                          |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| M1: Foundation                         | Repositories, local database, CI, schema and migrations, the Phase B rules engine, tournament setup, sign-in with access details, and the first-release seed of teams, access details, and Approved Team Lists.                      |
+| M2: Phase B end-to-end                 | Round slots (open, close, reopen, extend, and selective teams), Tie Lineup building, live and final checks, submission, and the official review and copy into Tournament Software, plus the shared builder and usability foundation. |
+| M3: Hardening                          | Security, testing, monitoring, reliability, backups, and staging testing.                                                                                                                                                            |
+| M4: First-release launch               | Production deployment, final user acceptance testing, and the manual fallback. This launches the Phase B first release.                                                                                                              |
+| M5: Phase A end-to-end (later release) | Player Points, Ranked Team List building, live checks, submission, release, protest, and approval, replacing the seed. Reuses the hardening and deployment pipeline from M3 and M4.                                                  |
 
 ### External Dependencies
 

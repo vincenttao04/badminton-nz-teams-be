@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 from sqlmodel import Session
 
 from app.auth.hashing import hash_secret
-from app.models import Role, RoleAssignment, User
+from app.models import Role, RoleAssignment, Tournament, User
 
 
 def _login_official(client: TestClient, db_session: Session) -> None:
@@ -38,6 +38,38 @@ def _payload(**overrides: object) -> dict[str, object]:
     }
     payload.update(overrides)
     return payload
+
+
+def _add_tournament(
+    db_session: Session, name: str, starts_at: datetime, ends_at: datetime
+) -> Tournament:
+    tournament = Tournament(
+        name=name,
+        starts_at=starts_at,
+        ends_at=ends_at,
+        mens_singles_matches=1,
+        womens_singles_matches=1,
+        mens_doubles_matches=1,
+        womens_doubles_matches=1,
+        mixed_doubles_matches=1,
+    )
+    db_session.add(tournament)
+    db_session.commit()
+    return tournament
+
+
+def test_active_lists_only_running_tournaments_without_signing_in(
+    client: TestClient, db_session: Session
+) -> None:
+    now = datetime.now(UTC)
+    day = timedelta(days=1)
+    running = _add_tournament(db_session, "Running", now - day, now + day)
+    _add_tournament(db_session, "Finished", now - 3 * day, now - day)
+    _add_tournament(db_session, "Upcoming", now + day, now + 3 * day)
+
+    response = client.get("/v1/tournaments/active")
+    assert response.status_code == 200
+    assert response.json() == [{"id": str(running.id), "name": "Running"}]
 
 
 def test_create_requires_authentication(client: TestClient) -> None:

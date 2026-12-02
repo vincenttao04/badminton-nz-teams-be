@@ -12,6 +12,7 @@ from app.services.tournaments import (
     TournamentNotFoundError,
     create_tournament,
     get_tournament,
+    list_active_tournaments,
     list_tournaments,
     update_tournament,
 )
@@ -72,6 +73,13 @@ class TournamentResponse(BaseModel):
     updated_at: datetime
 
 
+class TournamentSummary(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    name: str
+
+
 def _config_error(exc: TournamentConfigError) -> HTTPException:
     return HTTPException(
         status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -96,6 +104,14 @@ def list_all(db: DbSession) -> list[TournamentResponse]:
     return [
         TournamentResponse.model_validate(tournament)
         for tournament in list_tournaments(db)
+    ]
+
+
+@router.get("/active")
+def list_active(db: DbSession) -> list[TournamentSummary]:
+    return [
+        TournamentSummary.model_validate(tournament)
+        for tournament in list_active_tournaments(db)
     ]
 
 
