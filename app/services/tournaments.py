@@ -118,6 +118,11 @@ def list_active_tournaments(db: Session) -> list[Tournament]:
     return list(db.exec(statement).all())
 
 
+def is_active(tournament: Tournament) -> bool:
+    """Whether a tournament is running now."""
+    return tournament.starts_at <= datetime.now(UTC) < tournament.ends_at
+
+
 def get_tournament(db: Session, tournament_id: uuid.UUID) -> Tournament:
     """One tournament, or raise TournamentNotFoundError."""
     tournament = db.get(Tournament, tournament_id)

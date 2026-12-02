@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 from sqlmodel import Session
 
 from app.auth.hashing import hash_secret
-from app.models import Role, RoleAssignment, Tournament, User
+from app.models import Association, Role, RoleAssignment, Team, Tournament, User
 
 
 def _login_official(client: TestClient, db_session: Session) -> None:
@@ -56,6 +56,33 @@ def _add_tournament(
     db_session.add(tournament)
     db_session.commit()
     return tournament
+
+
+def _add_teams(db_session: Session, tournament: Tournament, *names: str) -> list[Team]:
+    association = Association(name="Waikato")
+    db_session.add(association)
+    db_session.commit()
+    assert association.id is not None
+    assert tournament.id is not None
+    teams = [
+        Team(
+            name=name,
+            association_id=association.id,
+            tournament_id=tournament.id,
+            access_details=hash_secret("code"),
+        )
+        for name in names
+    ]
+    db_session.add_all(teams)
+    db_session.commit()
+    return teams
+
+
+def _finished(db_session: Session) -> Tournament:
+    now = datetime.now(UTC)
+    return _add_tournament(
+        db_session, "Finished", now - timedelta(days=3), now - timedelta(days=1)
+    )
 
 
 def test_active_lists_only_running_tournaments_without_signing_in(
@@ -206,3 +233,54 @@ def test_patch_rejects_an_end_before_the_start(
         json={"ends_at": (starts - timedelta(days=1)).isoformat()},
     )
     assert response.status_code == 422
+
+
+def test_teams_of_a_running_tournament_are_public_and_by_name(
+    client: TestClient, db_session: Session
+) -> None:
+    now = datetime.now(UTC)
+    tournament = _add_tournament(
+        db_session, "Running", now - timedelta(days=1), now + timedelta(days=1)
+    )
+    _add_teams(db_session, tournament, "Waikato B", "Waikato A")
+
+    response = client.get(f"/v1/tournaments/{tournament.id}/teams")
+    assert response.status_code == 200
+    assert [team["name"] for team in response.json()] == ["Waikato A", "Waikato B"]
+
+
+def test_teams_of_a_finished_tournament_are_hidden_when_signed_out(
+    client: TestClient, db_session: Session
+) -> None:
+    tournament = _finished(db_session)
+    _add_teams(db_session, tournament, "Waikato A")
+    response = client.get(f"/v1/tournaments/{tournament.id}/teams")
+    assert response.status_code == 404
+
+
+def test_teams_of_a_finished_tournament_are_hidden_from_a_team(
+    client: TestClient, db_session: Session
+) -> None:
+    tournament = _finished(db_session)
+    (team,) = _add_teams(db_session, tournament, "Waikato A")
+    client.post(
+        "/v1/auth/team-login", json={"team_id": str(team.id), "access_code": "code"}
+    )
+    response = client.get(f"/v1/tournaments/{tournament.id}/teams")
+    assert response.status_code == 404
+
+
+def test_teams_of_a_finished_tournament_are_shown_to_an_official(
+    client: TestClient, db_session: Session
+) -> None:
+    tournament = _finished(db_session)
+    _add_teams(db_session, tournament, "Waikato A")
+    _login_official(client, db_session)
+    response = client.get(f"/v1/tournaments/{tournament.id}/teams")
+    assert response.status_code == 200
+    assert len(response.json()) == 1
+
+
+def test_teams_of_a_missing_tournament_is_404(client: TestClient) -> None:
+    response = client.get(f"/v1/tournaments/{uuid.uuid4()}/teams")
+    assert response.status_code == 404

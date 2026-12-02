@@ -1,7 +1,7 @@
 import secrets
 import uuid
 
-from sqlmodel import Session, select
+from sqlmodel import Session, col, select
 
 from app.auth.hashing import hash_secret
 from app.models import Team
@@ -18,6 +18,14 @@ def get_team(db: Session, team_id: uuid.UUID) -> Team:
     if team is None:
         raise TeamNotFoundError
     return team
+
+
+def list_teams(db: Session, tournament_id: uuid.UUID) -> list[Team]:
+    """A tournament's teams, ordered by name."""
+    statement = (
+        select(Team).where(Team.tournament_id == tournament_id).order_by(col(Team.name))
+    )
+    return list(db.exec(statement).all())
 
 
 def set_access_details(db: Session, team: Team, access_code: str) -> None:

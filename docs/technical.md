@@ -331,6 +331,7 @@ The attribute types above are indicative; the concrete types (including whether 
 | GET        | `/v1/tournaments/active`         | Running tournaments, for team sign in      |
 | GET, PATCH | `/v1/tournaments/{id}`           | View and update a tournament               |
 | GET        | `/v1/tournaments/{id}/dashboard` | Tournament dashboard                       |
+| GET        | `/v1/tournaments/{id}/teams`     | List of a tournament's teams               |
 | CRUD       | `/v1/associations`               | Manage associations                        |
 | CRUD       | `/v1/teams`                      | Manage teams                               |
 | POST       | `/v1/teams/{id}/access-details`  | Issue or reissue team access details       |
