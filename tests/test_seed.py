@@ -2,7 +2,16 @@ from sqlmodel import Session, select
 
 from app.auth.hashing import verify_secret
 from app.config import get_settings
-from app.models import Association, Player, RankedTeamList, Team, Tournament
+from app.models import (
+    Association,
+    Player,
+    RankedTeamList,
+    Role,
+    RoleAssignment,
+    Team,
+    Tournament,
+    User,
+)
 from app.seed import seed
 
 
@@ -16,7 +25,20 @@ def test_seed_is_idempotent(db_session: Session) -> None:
     assert len(db_session.exec(select(Team)).all()) == 1
     assert len(db_session.exec(select(RankedTeamList)).all()) == 1
     assert len(db_session.exec(select(Player)).all()) == 6
+    assert len(db_session.exec(select(User)).all()) == 1
+    assert len(db_session.exec(select(RoleAssignment)).all()) == 1
 
+def test_seed_creates_an_official_who_can_sign_in(db_session: Session) -> None:
+    seed(db_session)
+    settings = get_settings()
+    user = db_session.exec(
+        select(User).where(User.email == settings.seed_official_email)
+    ).one()
+    assert verify_secret(settings.seed_official_password, user.hashed_password)
+    assignments = db_session.exec(
+        select(RoleAssignment).where(RoleAssignment.user_id == user.id)
+    ).all()
+    assert [assignment.role for assignment in assignments] == [Role.TECHNICAL_OFFICIAL]
 
 def test_seed_sets_a_working_demo_access_code(db_session: Session) -> None:
     team = seed(db_session)

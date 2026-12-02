@@ -14,11 +14,13 @@ from app.services.approved_lists import (
 from app.services.associations import get_or_create_association
 from app.services.teams import get_or_create_team, set_access_details
 from app.services.tournaments import get_or_create_tournament
+from app.services.users import get_or_create_official
 
 """Idempotent first-release seed (US-44, TSK-17).
 
-Stands up one tournament with a team that can log in and has an approved list,
-standing in for what Phase A will later produce.
+Stands up a Technical Official who can sign in, and one tournament with a team
+that can log in and has an approved list, standing in for what Phase A will
+later produce.
 
 Safe to run repeatedly: uv run python -m app.seed
 """
@@ -41,7 +43,15 @@ def _demo_entries() -> list[ApprovedListEntryInput]:
 
 
 def seed(db: Session) -> Team:
-    """Create, or reuse, the demo tournament, team, access code, and list."""
+    """Create, or reuse, the demo official, tournament, team, access code, and
+    list."""
+    settings = get_settings()
+    get_or_create_official(
+        db,
+        email=settings.seed_official_email,
+        full_name="Demo Official",
+        password=settings.seed_official_password,
+    )
     association = get_or_create_association(db, "Demo Association")
     assert association.id is not None
     tournament = get_or_create_tournament(
@@ -64,7 +74,7 @@ def seed(db: Session) -> Team:
     )
     assert team.id is not None
     if team.access_details is None:
-        set_access_details(db, team, get_settings().seed_team_access_code)
+        set_access_details(db, team, settings.seed_team_access_code)
     if not team_has_approved_list(db, team.id):
         create_approved_list(db, team.id, _demo_entries())
     return team
@@ -77,9 +87,11 @@ def main() -> None:
         team_name = team.name
         team_id = team.id
     print("Seed complete.")
+    print(f"  Official:    {settings.seed_official_email}")
+    print(f"  Password:    {settings.seed_official_password}")
     print(f"  Team:        {team_name} ({team_id})")
     print(f"  Access code: {settings.seed_team_access_code}")
-    print("  Log in via POST /v1/auth/team-login with that team_id and access_code.")
+    print("  Officials sign in at /login; teams at /team/login.")
 
 
 if __name__ == "__main__":
