@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from sqlmodel import Session
 
@@ -52,13 +52,17 @@ def seed(db: Session) -> Team:
         full_name="Demo Official",
         password=settings.seed_official_password,
     )
+
+    # Runs from today (3 Dec) + one month so the demo stays active for lccal use.
+    today = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+
     association = get_or_create_association(db, "Demo Association")
     assert association.id is not None
     tournament = get_or_create_tournament(
         db,
         name="Demo Open",
-        starts_at=datetime(2026, 12, 1, tzinfo=UTC),
-        ends_at=datetime(2026, 12, 2, tzinfo=UTC),
+        starts_at=today,
+        ends_at=today + timedelta(days=30),
         mens_singles_matches=1,
         womens_singles_matches=1,
         mens_doubles_matches=1,
