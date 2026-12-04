@@ -5,6 +5,7 @@ from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.api.deps import CurrentTeam, DbSession
+from app.models import Tournament
 from app.models.enums import Event, LineupStatus
 from app.rules import Entry, Lineup
 from app.rules.results import ValidationResult
@@ -20,6 +21,7 @@ from app.services.lineups import (
     tie_format_for_team,
 )
 from app.services.slots import RoundSlotNotFoundError
+from app.services.team_slots import open_team_slots
 
 router = APIRouter(prefix="/lineup", tags=["tie lineup"])
 
@@ -68,6 +70,27 @@ class LineupSubmitResponse(BaseModel):
     status: LineupStatus
     submitted_at: datetime
     result: ValidationResult
+
+
+class TeamLineupSummary(BaseModel):
+    id: uuid.UUID
+    version: int
+    status: LineupStatus
+    submitted_at: datetime
+
+
+class TeamSlotResponse(BaseModel):
+    id: uuid.UUID
+    # Opening order among all the tournament's slots, as officials number them.
+    number: int
+    opens_at: datetime
+    closes_at: datetime | None
+    lineup: TeamLineupSummary | None
+
+
+class TeamSlotsResponse(BaseModel):
+    tournament_name: str
+    slots: list[TeamSlotResponse]
 
 
 def _to_lineup(entries: list[LineupEntryInput]) -> Lineup:
@@ -165,3 +188,34 @@ def submit_lineup_endpoint(
         submitted_at=submission.created_at,
         result=result,
     )
+
+
+@router.get("/slots")
+def read_team_slots(team: CurrentTeam, db: DbSession) -> TeamSlotsResponse:
+    """The round slots the signed-in team can submit to right now."""
+    tournament = db.get(Tournament, team.tournament_id)
+    assert tournament is not None
+    slots: list[TeamSlotResponse] = []
+    for item in open_team_slots(db, team):
+        assert item.slot.id is not None
+        lineup = item.lineup
+        summary: TeamLineupSummary | None = None
+        if lineup is not None:
+            assert lineup.id is not None
+            assert lineup.created_at is not None
+            summary = TeamLineupSummary(
+                id=lineup.id,
+                version=lineup.version,
+                status=lineup.status,
+                submitted_at=lineup.created_at,
+            )
+        slots.append(
+            TeamSlotResponse(
+                id=item.slot.id,
+                number=item.number,
+                opens_at=item.slot.opens_at,
+                closes_at=item.slot.closes_at,
+                lineup=summary,
+            )
+        )
+    return TeamSlotsResponse(tournament_name=tournament.name, slots=slots)

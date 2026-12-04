@@ -70,6 +70,7 @@ def roles_of(db: Session, user: User) -> list[Role]:
     ).all()
     return [assignment.role for assignment in assignments]
 
+
 def is_official(db: Session, session: AuthSession | None) -> bool:
     """Whether a session belongs to an active Technical Official."""
     if session is None or session.user_id is None:
@@ -78,6 +79,7 @@ def is_official(db: Session, session: AuthSession | None) -> bool:
     if user is None or not user.is_active:
         return False
     return Role.TECHNICAL_OFFICIAL in roles_of(db, user)
+
 
 def require_roles(*roles: Role) -> Callable[..., User]:
     def dependency(user: CurrentUser, db: DbSession) -> User:

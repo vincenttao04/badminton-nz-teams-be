@@ -346,6 +346,7 @@ The attribute types above are indicative; the concrete types (including whether 
 | --------- | ---------------------------------- | --------------------------------------- |
 | GET, POST | `/v1/tournaments/{id}/slots`       | List and open round slots               |
 | PATCH     | `/v1/slots/{id}`                   | Close, reopen, or extend a slot         |
+| GET       | `/v1/lineup/slots`                 | Slots a team can submit to              |
 | PUT       | `/v1/slots/{id}/teams`             | Set which teams may submit              |
 | GET, PUT  | `/v1/tie-lineups/{id}/draft`       | Retrieve and update draft               |
 | POST      | `/v1/tie-lineups/{id}/check`       | Run live validation                     |

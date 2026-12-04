@@ -1,12 +1,22 @@
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi.testclient import TestClient
 from sqlmodel import Session
 
 from app.auth.hashing import hash_secret
-from app.models import Association, Role, RoleAssignment, Team, Tournament, User
+from app.models import (
+    Association,
+    Role,
+    RoleAssignment,
+    RoundSlot,
+    RoundSlotStatus,
+    SlotTeam,
+    Team,
+    Tournament,
+    User,
+)
 from app.models.enums import Event
 from app.rules.lineup import (
     RULE_FROM_APPROVED_LIST,
@@ -277,3 +287,92 @@ def test_an_official_cannot_use_the_lineup_endpoints(
     _login_official(client, db_session)
     response = client.get("/v1/lineup/context")
     assert response.status_code == 403
+
+
+def _other_team(db_session: Session, tournament_id: uuid.UUID) -> Team:
+    association = Association(name="Otago")
+    db_session.add(association)
+    db_session.commit()
+    assert association.id is not None
+    team = Team(
+        name="Team B", association_id=association.id, tournament_id=tournament_id
+    )
+    db_session.add(team)
+    db_session.commit()
+    return team
+
+
+def _slot(
+    db_session: Session,
+    tournament_id: uuid.UUID,
+    opens_at: datetime,
+    closes_at: datetime | None = None,
+    status: RoundSlotStatus = RoundSlotStatus.OPEN,
+    admit: Team | None = None,
+) -> uuid.UUID:
+    slot = RoundSlot(
+        tournament_id=tournament_id,
+        status=status,
+        opens_at=opens_at,
+        closes_at=closes_at,
+    )
+    db_session.add(slot)
+    db_session.commit()
+    assert slot.id is not None
+    if admit is not None:
+        assert admit.id is not None
+        db_session.add(SlotTeam(round_slot_id=slot.id, team_id=admit.id))
+        db_session.commit()
+    return slot.id
+
+
+def _submit(client: TestClient, slot_id: uuid.UUID) -> None:
+    response = client.post(
+        "/v1/lineup/submit",
+        json={"round_slot_id": str(slot_id), "entries": _valid_entries(_units(client))},
+    )
+    assert response.status_code == 201, response.text
+
+
+def test_slots_list_only_slots_open_to_the_team_now(
+    client: TestClient, db_session: Session
+) -> None:
+    team = _make_team(db_session)
+    other = _other_team(db_session, team.tournament_id)
+    now = datetime.now(UTC)
+    hour = timedelta(hours=1)
+    tournament_id = team.tournament_id
+    _slot(db_session, tournament_id, now - 5 * hour, status=RoundSlotStatus.CLOSED)
+    _slot(db_session, tournament_id, now - 4 * hour, closes_at=now - 3 * hour)
+    _slot(db_session, tournament_id, now - 2 * hour, admit=other)
+    open_now = _slot(db_session, tournament_id, now - hour, closes_at=now + hour)
+    _slot(db_session, tournament_id, now + hour)
+    _login_team(client, team)
+
+    response = client.get("/v1/lineup/slots")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["tournament_name"] == "Nationals"
+    # Closed, past its cut-off, for another team, and not open yet are all left
+    # out; the one shown keeps the official's numbering.
+    assert [(s["id"], s["number"]) for s in body["slots"]] == [(str(open_now), 4)]
+
+
+def test_slots_carry_the_latest_lineup(client: TestClient, db_session: Session) -> None:
+    team = _make_team(db_session)
+    assert team.id is not None
+    _seed_list(db_session, team.id)
+    opened = datetime.now(UTC) - timedelta(hours=1)
+    slot_id = _slot(db_session, team.tournament_id, opened)
+    _login_team(client, team)
+    assert client.get("/v1/lineup/slots").json()["slots"][0]["lineup"] is None
+
+    _submit(client, slot_id)
+    _submit(client, slot_id)
+    lineup = client.get("/v1/lineup/slots").json()["slots"][0]["lineup"]
+    assert lineup["version"] == 2
+    assert lineup["status"] == "submitted"
+
+
+def test_slots_require_a_team_session(client: TestClient) -> None:
+    assert client.get("/v1/lineup/slots").status_code == 401
