@@ -376,3 +376,54 @@ def test_slots_carry_the_latest_lineup(client: TestClient, db_session: Session) 
 
 def test_slots_require_a_team_session(client: TestClient) -> None:
     assert client.get("/v1/lineup/slots").status_code == 401
+
+
+def test_current_lineup_returns_the_entries_and_the_check(
+    client: TestClient, db_session: Session
+) -> None:
+    team = _make_team(db_session)
+    assert team.id is not None
+    _seed_list(db_session, team.id)
+    opened = datetime.now(UTC) - timedelta(hours=1)
+    slot_id = _slot(db_session, team.tournament_id, opened)
+    _login_team(client, team)
+    entries = _valid_entries(_units(client))
+    _submit(client, slot_id)
+
+    response = client.get(f"/v1/lineup/slots/{slot_id}")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["version"] == 1
+    assert body["result"]["ok"] is True
+    by_slot = {(e["event"], e["position"]): e for e in body["entries"]}
+    assert by_slot[("mens_doubles", 1)]["partner_id"] == entries[2]["partner_id"]
+
+
+def test_current_lineup_without_a_submission_is_404(
+    client: TestClient, db_session: Session
+) -> None:
+    team = _make_team(db_session)
+    opened = datetime.now(UTC) - timedelta(hours=1)
+    slot_id = _slot(db_session, team.tournament_id, opened)
+    _login_team(client, team)
+    assert client.get(f"/v1/lineup/slots/{slot_id}").status_code == 404
+
+
+def test_current_lineup_after_the_cut_off_is_404(
+    client: TestClient, db_session: Session
+) -> None:
+    team = _make_team(db_session)
+    assert team.id is not None
+    _seed_list(db_session, team.id)
+    now = datetime.now(UTC)
+    slot_id = _slot(db_session, team.tournament_id, now - timedelta(hours=1))
+    _login_team(client, team)
+    _submit(client, slot_id)
+
+    slot = db_session.get(RoundSlot, slot_id)
+    assert slot is not None
+    slot.closes_at = now - timedelta(minutes=1)
+    db_session.add(slot)
+    db_session.commit()
+    # Past the cut-off the slot is no longer the team's to see.
+    assert client.get(f"/v1/lineup/slots/{slot_id}").status_code == 404

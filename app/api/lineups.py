@@ -21,7 +21,11 @@ from app.services.lineups import (
     tie_format_for_team,
 )
 from app.services.slots import RoundSlotNotFoundError
-from app.services.team_slots import open_team_slots
+from app.services.team_slots import (
+    TeamLineupNotFoundError,
+    current_team_lineup,
+    open_team_slots,
+)
 
 router = APIRouter(prefix="/lineup", tags=["tie lineup"])
 
@@ -86,6 +90,15 @@ class TeamSlotResponse(BaseModel):
     opens_at: datetime
     closes_at: datetime | None
     lineup: TeamLineupSummary | None
+
+
+class TeamLineupResponse(BaseModel):
+    id: uuid.UUID
+    version: int
+    status: LineupStatus
+    submitted_at: datetime
+    entries: list[LineupEntryInput]
+    result: ValidationResult
 
 
 class TeamSlotsResponse(BaseModel):
@@ -219,3 +232,41 @@ def read_team_slots(team: CurrentTeam, db: DbSession) -> TeamSlotsResponse:
             )
         )
     return TeamSlotsResponse(tournament_name=tournament.name, slots=slots)
+
+
+@router.get("/slots/{slot_id}")
+def read_team_lineup(
+    slot_id: uuid.UUID, team: CurrentTeam, db: DbSession
+) -> TeamLineupResponse:
+    """The signed-in team's current lineup in a slot it can submit to now."""
+    try:
+        detail = current_team_lineup(db, team, slot_id)
+    except TeamLineupNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="No lineup in this slot"
+        ) from exc
+    except NoApprovedListError as exc:
+        raise _no_approved_list() from exc
+    lineup = detail.lineup
+    assert lineup.id is not None
+    assert lineup.created_at is not None
+    entries: list[LineupEntryInput] = []
+    for entry in detail.entries:
+        assert entry.player.id is not None
+        partner_id = entry.partner.id if entry.partner is not None else None
+        entries.append(
+            LineupEntryInput(
+                event=entry.event,
+                position=entry.position,
+                player_id=entry.player.id,
+                partner_id=partner_id,
+            )
+        )
+    return TeamLineupResponse(
+        id=lineup.id,
+        version=lineup.version,
+        status=lineup.status,
+        submitted_at=lineup.created_at,
+        entries=entries,
+        result=detail.result,
+    )
