@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlmodel import Session, col, select
@@ -102,6 +102,25 @@ def list_tournaments(db: Session) -> list[Tournament]:
     """Every tournament, earliest start first."""
     statement = select(Tournament).order_by(col(Tournament.starts_at))
     return list(db.exec(statement).all())
+
+
+def list_active_tournaments(db: Session) -> list[Tournament]:
+    """Tournaments running now (started, not yet ended), earliest start first."""
+
+    # TODO: This is a bit of a hack, but it works. We should probably add a "status"
+    # column to the Tournament model and index it for better performance.
+    now = datetime.now(UTC)
+    statement = (
+        select(Tournament)
+        .where(col(Tournament.starts_at) <= now, col(Tournament.ends_at) > now)
+        .order_by(col(Tournament.starts_at))
+    )
+    return list(db.exec(statement).all())
+
+
+def is_active(tournament: Tournament) -> bool:
+    """Whether a tournament is running now."""
+    return tournament.starts_at <= datetime.now(UTC) < tournament.ends_at
 
 
 def get_tournament(db: Session, tournament_id: uuid.UUID) -> Tournament:

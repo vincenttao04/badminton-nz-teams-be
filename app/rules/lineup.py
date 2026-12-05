@@ -10,6 +10,18 @@ RULE_ONE_MATCH_PER_EVENT = "A player may play at most one match within an event"
 RULE_FROM_APPROVED_LIST = "Every player and pair must come from the Approved Team List"
 RULE_RELATIVE_ORDER = "The Approved Team List order within each event must be preserved"
 
+_EVENT_NAMES = {
+    Event.MENS_SINGLES: "Men's Singles",
+    Event.WOMENS_SINGLES: "Women's Singles",
+    Event.MENS_DOUBLES: "Men's Doubles",
+    Event.WOMENS_DOUBLES: "Women's Doubles",
+    Event.MIXED_DOUBLES: "Mixed Doubles",
+}
+
+
+def _matches(count: int) -> str:
+    return "1 match" if count == 1 else f"{count} matches"
+
 
 def check_lineup(
     lineup: Lineup, approved_list: ApprovedList, tie_format: TieFormat
@@ -37,10 +49,13 @@ def check_match_counts(lineup: Lineup, tie_format: TieFormat) -> list[Finding]:
                     location=Location(event=event),
                     rule=RULE_MATCH_COUNTS,
                     message=(
-                        f"{event.value} has {actual} matches "
-                        f"but the tie format requires {expected}"
+                        f"{_EVENT_NAMES[event]} needs {_matches(expected)}, "
+                        f"but the lineup has {actual}."
                     ),
-                    how_to_fix=f"Add/remove {event.value} matches to reach {expected}",
+                    how_to_fix=(
+                        f"{'Add' if actual < expected else 'Remove'} "
+                        f"{_matches(abs(expected - actual))} in {_EVENT_NAMES[event]}."
+                    ),
                 )
             )
     return findings
@@ -62,8 +77,14 @@ def check_one_match_per_event(lineup: Lineup) -> list[Finding]:
                         severity=Severity.BLOCK,
                         location=Location(event=event, player_id=player_id),
                         rule=RULE_ONE_MATCH_PER_EVENT,
-                        message=f"A player appears in {count} {event.value} matches",
-                        how_to_fix=f"Use each player at most once in {event.value}",
+                        message=(
+                            f"A player is picked for {count} "
+                            f"{_EVENT_NAMES[event]} matches."
+                        ),
+                        how_to_fix=(
+                            f"Pick each player for one {_EVENT_NAMES[event]} "
+                            "match at most."
+                        ),
                     )
                 )
     return findings
@@ -83,10 +104,13 @@ def check_from_approved_list(
                     location=Location(event=entry.event, position=entry.position),
                     rule=RULE_FROM_APPROVED_LIST,
                     message=(
-                        f"{entry.event.value} position {entry.position} "
-                        f"is not on the Approved Team List"
+                        f"{_EVENT_NAMES[entry.event]} position {entry.position} "
+                        "is not a player or pair on the Approved Team List."
                     ),
-                    how_to_fix="Pick a player or pair from the Approved Team List",
+                    how_to_fix=(
+                        "Pick a player or pair from the Approved Team List for "
+                        f"{_EVENT_NAMES[entry.event]}."
+                    ),
                 )
             )
     return findings
@@ -121,12 +145,12 @@ def check_relative_order(lineup: Lineup, approved_list: ApprovedList) -> list[Fi
                         ),
                         rule=RULE_RELATIVE_ORDER,
                         message=(
-                            f"Approved Team List position {approved_pos} is placed "
-                            f"below position {max_seen} in {event.value}"
+                            f"{_EVENT_NAMES[event]} position {entry.position} is "
+                            "out of Approved Team List order."
                         ),
                         how_to_fix=(
-                            f"Order {event.value} by the Approved Team List: "
-                            f"position {approved_pos} must come before {max_seen}"
+                            f"Order the {_EVENT_NAMES[event]} players as they are "
+                            "on the Approved Team List."
                         ),
                     )
                 )

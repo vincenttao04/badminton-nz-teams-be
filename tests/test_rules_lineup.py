@@ -247,6 +247,37 @@ def test_relative_order_flags_an_inversion() -> None:
     assert findings[0].severity == Severity.BLOCK
 
 
+def test_match_counts_say_what_to_change_in_plain_words() -> None:
+    fmt = TieFormat(matches_per_event={Event.MENS_SINGLES: 2})
+    lineup = Lineup(entries=[_entry(Event.MENS_SINGLES, 1)])
+    finding = check_match_counts(lineup, fmt)[0]
+    assert finding.message == "Men's Singles needs 2 matches, but the lineup has 1."
+    assert finding.how_to_fix == "Add 1 match in Men's Singles."
+
+
+def test_relative_order_names_the_lineup_position_not_the_ranks() -> None:
+    a, b = uuid.uuid4(), uuid.uuid4()
+    # Ranks 3 and 5 on the Approved Team List, placed the wrong way round.
+    approved = ApprovedList(
+        entries=[
+            Entry(event=Event.MENS_SINGLES, position=3, player_id=a),
+            Entry(event=Event.MENS_SINGLES, position=5, player_id=b),
+        ]
+    )
+    lineup = Lineup(
+        entries=[
+            Entry(event=Event.MENS_SINGLES, position=1, player_id=b),
+            Entry(event=Event.MENS_SINGLES, position=2, player_id=a),
+        ]
+    )
+    finding = check_relative_order(lineup, approved)[0]
+    assert finding.message == (
+        "Men's Singles position 2 is out of Approved Team List order."
+    )
+    assert "3" not in finding.message + finding.how_to_fix
+    assert "5" not in finding.message + finding.how_to_fix
+
+
 def test_relative_order_ignores_an_unapproved_unit() -> None:
     a, b = uuid.uuid4(), uuid.uuid4()
     approved = ApprovedList(

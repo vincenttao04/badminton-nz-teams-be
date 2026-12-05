@@ -144,3 +144,17 @@ def team_is_admitted(db: Session, slot_id: uuid.UUID, team_id: uuid.UUID) -> boo
     if not rows:
         return True
     return any(row.team_id == team_id for row in rows)
+
+
+def closed_reason(slot: RoundSlot, now: datetime) -> str | None:
+    """Why a slot is not taking submissions at ``now``, or None when it is.
+
+    A slot takes submissions while it is open, from its opening time until its
+    cut-off (R-23, R-24)."""
+    if slot.status is not RoundSlotStatus.OPEN:
+        return "The round slot is closed."
+    if now < slot.opens_at:
+        return "The round slot is not open yet."
+    if slot.closes_at is not None and now >= slot.closes_at:
+        return "The cut-off for this round slot has passed."
+    return None

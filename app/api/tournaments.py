@@ -4,14 +4,23 @@ from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.api.deps import DbSession, get_current_session, require_roles
+from app.api.deps import (
+    DbSession,
+    OptionalSession,
+    get_current_session,
+    is_official,
+    require_roles,
+)
 from app.models import Role, Tournament
+from app.services.teams import list_teams
 from app.services.tournaments import (
     TournamentConfigError,
     TournamentDatesError,
     TournamentNotFoundError,
     create_tournament,
     get_tournament,
+    is_active,
+    list_active_tournaments,
     list_tournaments,
     update_tournament,
 )
@@ -72,6 +81,20 @@ class TournamentResponse(BaseModel):
     updated_at: datetime
 
 
+class TournamentSummary(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    name: str
+
+
+class TeamSummary(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    name: str
+
+
 def _config_error(exc: TournamentConfigError) -> HTTPException:
     return HTTPException(
         status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -96,6 +119,14 @@ def list_all(db: DbSession) -> list[TournamentResponse]:
     return [
         TournamentResponse.model_validate(tournament)
         for tournament in list_tournaments(db)
+    ]
+
+
+@router.get("/active")
+def list_active(db: DbSession) -> list[TournamentSummary]:
+    return [
+        TournamentSummary.model_validate(tournament)
+        for tournament in list_active_tournaments(db)
     ]
 
 
@@ -134,3 +165,20 @@ def update(
     except TournamentDatesError as exc:
         raise _dates_error(exc) from exc
     return TournamentResponse.model_validate(updated)
+
+
+# Teams use this list to sign in during an active tournament.
+# The list is only available during the tournament dates.
+# Officials can access it at any time, to admit teams to a slot.
+# Otherwise return 404.
+@router.get("/{tournament_id}/teams")
+def list_tournament_teams(
+    tournament_id: uuid.UUID, session: OptionalSession, db: DbSession
+) -> list[TeamSummary]:
+    try:
+        tournament = get_tournament(db, tournament_id)
+    except TournamentNotFoundError as exc:
+        raise _not_found() from exc
+    if not (is_active(tournament) or is_official(db, session)):
+        raise _not_found()
+    return [TeamSummary.model_validate(team) for team in list_teams(db, tournament_id)]

@@ -5,6 +5,7 @@ from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.api.deps import CurrentTeam, DbSession
+from app.models import Tournament
 from app.models.enums import Event, LineupStatus
 from app.rules import Entry, Lineup
 from app.rules.results import ValidationResult
@@ -20,6 +21,11 @@ from app.services.lineups import (
     tie_format_for_team,
 )
 from app.services.slots import RoundSlotNotFoundError
+from app.services.team_slots import (
+    TeamLineupNotFoundError,
+    current_team_lineup,
+    open_team_slots,
+)
 
 router = APIRouter(prefix="/lineup", tags=["tie lineup"])
 
@@ -68,6 +74,36 @@ class LineupSubmitResponse(BaseModel):
     status: LineupStatus
     submitted_at: datetime
     result: ValidationResult
+
+
+class TeamLineupSummary(BaseModel):
+    id: uuid.UUID
+    version: int
+    status: LineupStatus
+    submitted_at: datetime
+
+
+class TeamSlotResponse(BaseModel):
+    id: uuid.UUID
+    # Opening order among all the tournament's slots, as officials number them.
+    number: int
+    opens_at: datetime
+    closes_at: datetime | None
+    lineup: TeamLineupSummary | None
+
+
+class TeamLineupResponse(BaseModel):
+    id: uuid.UUID
+    version: int
+    status: LineupStatus
+    submitted_at: datetime
+    entries: list[LineupEntryInput]
+    result: ValidationResult
+
+
+class TeamSlotsResponse(BaseModel):
+    tournament_name: str
+    slots: list[TeamSlotResponse]
 
 
 def _to_lineup(entries: list[LineupEntryInput]) -> Lineup:
@@ -141,7 +177,7 @@ def submit_lineup_endpoint(
         ) from exc
     except SlotClosedError as exc:
         raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT, detail="The round slot is closed."
+            status_code=status.HTTP_409_CONFLICT, detail=str(exc)
         ) from exc
     except TeamNotAdmittedError as exc:
         raise HTTPException(
@@ -164,4 +200,73 @@ def submit_lineup_endpoint(
         status=submission.status,
         submitted_at=submission.created_at,
         result=result,
+    )
+
+
+@router.get("/slots")
+def read_team_slots(team: CurrentTeam, db: DbSession) -> TeamSlotsResponse:
+    """The round slots the signed-in team can submit to right now."""
+    tournament = db.get(Tournament, team.tournament_id)
+    assert tournament is not None
+    slots: list[TeamSlotResponse] = []
+    for item in open_team_slots(db, team):
+        assert item.slot.id is not None
+        lineup = item.lineup
+        summary: TeamLineupSummary | None = None
+        if lineup is not None:
+            assert lineup.id is not None
+            assert lineup.created_at is not None
+            summary = TeamLineupSummary(
+                id=lineup.id,
+                version=lineup.version,
+                status=lineup.status,
+                submitted_at=lineup.created_at,
+            )
+        slots.append(
+            TeamSlotResponse(
+                id=item.slot.id,
+                number=item.number,
+                opens_at=item.slot.opens_at,
+                closes_at=item.slot.closes_at,
+                lineup=summary,
+            )
+        )
+    return TeamSlotsResponse(tournament_name=tournament.name, slots=slots)
+
+
+@router.get("/slots/{slot_id}")
+def read_team_lineup(
+    slot_id: uuid.UUID, team: CurrentTeam, db: DbSession
+) -> TeamLineupResponse:
+    """The signed-in team's current lineup in a slot it can submit to now."""
+    try:
+        detail = current_team_lineup(db, team, slot_id)
+    except TeamLineupNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="No lineup in this slot"
+        ) from exc
+    except NoApprovedListError as exc:
+        raise _no_approved_list() from exc
+    lineup = detail.lineup
+    assert lineup.id is not None
+    assert lineup.created_at is not None
+    entries: list[LineupEntryInput] = []
+    for entry in detail.entries:
+        assert entry.player.id is not None
+        partner_id = entry.partner.id if entry.partner is not None else None
+        entries.append(
+            LineupEntryInput(
+                event=entry.event,
+                position=entry.position,
+                player_id=entry.player.id,
+                partner_id=partner_id,
+            )
+        )
+    return TeamLineupResponse(
+        id=lineup.id,
+        version=lineup.version,
+        status=lineup.status,
+        submitted_at=lineup.created_at,
+        entries=entries,
+        result=detail.result,
     )

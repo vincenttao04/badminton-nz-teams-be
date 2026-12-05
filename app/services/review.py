@@ -55,7 +55,7 @@ class LineupDetail:
     result: ValidationResult
 
 
-def _latest_lineup(
+def latest_lineup(
     db: Session, slot_id: uuid.UUID, team_id: uuid.UUID
 ) -> TieLineup | None:
     """The team's current (non-superseded) lineup in a slot, if any."""
@@ -117,7 +117,7 @@ def slot_submissions(db: Session, slot: RoundSlot) -> list[TeamSubmission]:
     for team in _effective_teams(db, slot):
         assert team.id is not None
         submissions.append(
-            TeamSubmission(team=team, lineup=_latest_lineup(db, slot.id, team.id))
+            TeamSubmission(team=team, lineup=latest_lineup(db, slot.id, team.id))
         )
     return submissions
 
@@ -209,7 +209,7 @@ def finalize_closed_slot(db: Session, slot: RoundSlot) -> None:
     assert slot.id is not None
     for team in _effective_teams(db, slot):
         assert team.id is not None
-        lineup = _latest_lineup(db, slot.id, team.id)
+        lineup = latest_lineup(db, slot.id, team.id)
         if lineup is None or lineup.status is LineupStatus.APPROVED:
             continue
         result = _recheck(db, team, _entries(db, lineup))
