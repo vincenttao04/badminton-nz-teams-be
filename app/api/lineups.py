@@ -164,7 +164,7 @@ def submit_lineup_endpoint(
         ) from exc
     except SlotClosedError as exc:
         raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT, detail="The round slot is closed."
+            status_code=status.HTTP_409_CONFLICT, detail=str(exc)
         ) from exc
     except TeamNotAdmittedError as exc:
         raise HTTPException(

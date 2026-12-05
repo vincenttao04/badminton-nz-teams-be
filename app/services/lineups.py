@@ -1,5 +1,6 @@
 import uuid
 from dataclasses import dataclass
+from datetime import UTC, datetime
 
 from sqlmodel import Session, col, select
 
@@ -10,14 +11,18 @@ from app.models import (
     ListStatus,
     Player,
     RankedTeamList,
-    RoundSlotStatus,
     Team,
     TieLineup,
 )
 from app.models.enums import Event
 from app.rules import ApprovedList, Entry, Lineup, TieFormat, check_lineup
 from app.rules.results import ValidationResult
-from app.services.slots import RoundSlotNotFoundError, get_slot, team_is_admitted
+from app.services.slots import (
+    RoundSlotNotFoundError,
+    closed_reason,
+    get_slot,
+    team_is_admitted,
+)
 from app.services.tournaments import get_tournament, tie_format_of
 
 _SINGLES = {Event.MENS_SINGLES, Event.WOMENS_SINGLES}
@@ -28,7 +33,9 @@ class NoApprovedListError(Exception):
 
 
 class SlotClosedError(Exception):
-    """Raised when a lineup is submitted into a slot that is not open."""
+    """Raised when a lineup is submitted while its slot is not taking
+    submissions: closed, not open yet, or past its cut-off. The message says
+    which."""
 
 
 class TeamNotAdmittedError(Exception):
@@ -160,15 +167,16 @@ def submit_lineup(
     Each submission is a new immutable version that supersedes the team's
     previous one in that slot. The lineup is recorded whatever the check says:
     a passing lineup is ``submitted``, a blocking one is ``flagged`` for the
-    official to review. Rejects a closed slot, a team not admitted, a lineup of
-    the wrong shape, or a team with no approved list.
+    official to review. Rejects a slot outside its open window, a team not
+    admitted, a lineup of the wrong shape, or a team with no approved list.
     """
     assert team.id is not None
     slot = get_slot(db, round_slot_id)
     if slot.tournament_id != team.tournament_id:
         raise RoundSlotNotFoundError  # not this team's slot to see
-    if slot.status is not RoundSlotStatus.OPEN:
-        raise SlotClosedError
+    reason = closed_reason(slot, datetime.now(UTC))
+    if reason is not None:
+        raise SlotClosedError(reason)
     if not team_is_admitted(db, round_slot_id, team.id):
         raise TeamNotAdmittedError
     _enforce_shape(lineup)
