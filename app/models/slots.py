@@ -1,11 +1,10 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Column, DateTime, UniqueConstraint
+from sqlalchemy import DateTime, UniqueConstraint
 from sqlmodel import Field
 
 from app.models.base import Base
-from app.models.enums import RoundSlotStatus, enum_column
 
 
 class RoundSlot(Base, table=True):
@@ -15,9 +14,6 @@ class RoundSlot(Base, table=True):
     ## adding rows narrows it to exactly those teams.
 
     tournament_id: uuid.UUID = Field(foreign_key="tournament.id", index=True)
-    status: RoundSlotStatus = Field(
-        sa_column=Column(enum_column(RoundSlotStatus), nullable=False, index=True)
-    )
     opens_at: datetime = Field(sa_type=DateTime(timezone=True))
     closes_at: datetime | None = Field(default=None, sa_type=DateTime(timezone=True))
 
