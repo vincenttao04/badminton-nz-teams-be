@@ -452,3 +452,42 @@ def test_teams_on_a_missing_slot_is_404(
     _login_official(client, db_session)
     response = client.get(f"/v1/slots/{uuid.uuid4()}/teams")
     assert response.status_code == 404
+
+
+def test_delete_a_slot_that_has_not_opened(
+    client: TestClient, db_session: Session
+) -> None:
+    _login_official(client, db_session)
+    tournament_id = _create_tournament(client)
+    team_id = _create_team(db_session, tournament_id, "Northern")
+    slot = _open_slot(
+        client, tournament_id, opens_at=_OPENS_AT.isoformat(), team_ids=[team_id]
+    )
+    response = client.delete(f"/v1/slots/{slot['id']}")
+    assert response.status_code == 204
+    assert client.get(f"/v1/slots/{slot['id']}").status_code == 404
+
+
+def test_deleting_an_opened_slot_is_409(
+    client: TestClient, db_session: Session
+) -> None:
+    _login_official(client, db_session)
+    tournament_id = _create_tournament(client)
+    slot = _open_slot(client, tournament_id)
+    response = client.delete(f"/v1/slots/{slot['id']}")
+    assert response.status_code == 409
+    assert response.json()["detail"] == "This round slot has already opened."
+
+
+def test_delete_a_missing_slot_is_404(client: TestClient, db_session: Session) -> None:
+    _login_official(client, db_session)
+    response = client.delete(f"/v1/slots/{uuid.uuid4()}")
+    assert response.status_code == 404
+
+
+def test_delete_without_the_official_role_is_forbidden(
+    client: TestClient, db_session: Session
+) -> None:
+    _login_plain(client, db_session)
+    response = client.delete(f"/v1/slots/{uuid.uuid4()}")
+    assert response.status_code == 403

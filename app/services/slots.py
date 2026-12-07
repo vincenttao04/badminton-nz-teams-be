@@ -19,6 +19,10 @@ class RoundSlotNotOpenError(Exception):
     """Raised when closing a slot that has not opened yet."""
 
 
+class RoundSlotOpenedError(Exception):
+    """Raised when deleting a slot that has already opened."""
+
+
 class RoundSlotTeamError(Exception):
     """Raised when an admitted team does not belong to the slot's tournament."""
 
@@ -160,6 +164,21 @@ def update_slot(
     db.commit()
     db.refresh(slot)
     return slot
+
+
+def delete_slot(db: Session, slot_id: uuid.UUID) -> None:
+    """Delete a slot that has not opened yet, with its admitted teams.
+
+    A slot takes no submissions before it opens, so nothing else refers to it.
+    Once it has opened it can only be closed.
+    """
+    slot = get_slot(db, slot_id)
+    if datetime.now(UTC) >= slot.opens_at:
+        raise RoundSlotOpenedError("This round slot has already opened.")
+    _replace_admitted_teams(db, slot, [])
+    db.flush()  # remove the admitted teams before the slot they point to
+    db.delete(slot)
+    db.commit()
 
 
 def team_is_admitted(db: Session, slot_id: uuid.UUID, team_id: uuid.UUID) -> bool:

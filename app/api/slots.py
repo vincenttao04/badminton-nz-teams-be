@@ -11,8 +11,10 @@ from app.models.enums import RoundSlotStatus
 from app.services.slots import (
     RoundSlotNotFoundError,
     RoundSlotNotOpenError,
+    RoundSlotOpenedError,
     RoundSlotTeamError,
     RoundSlotWindowError,
+    delete_slot,
     get_slot,
     list_admitted_teams,
     list_slots,
@@ -169,3 +171,20 @@ def update_round_slot(
     except (RoundSlotWindowError, RoundSlotTeamError) as exc:
         raise _unprocessable(str(exc)) from exc
     return _slot_response(slot)
+
+
+@router.delete(
+    "/slots/{slot_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[_require_official],
+)
+def delete_round_slot(slot_id: uuid.UUID, db: DbSession) -> None:
+    """Delete a slot that has not opened yet."""
+    try:
+        delete_slot(db, slot_id)
+    except RoundSlotNotFoundError as exc:
+        raise _slot_not_found() from exc
+    except RoundSlotOpenedError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail=str(exc)
+        ) from exc
