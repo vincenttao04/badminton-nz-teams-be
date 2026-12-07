@@ -10,7 +10,6 @@ from app.models import (
     Association,
     Player,
     RoundSlot,
-    RoundSlotStatus,
     SlotTeam,
     Team,
     TieLineup,
@@ -85,13 +84,11 @@ def _seed_list(db_session: Session, team_id: uuid.UUID) -> None:
 def _open_slot(
     db_session: Session,
     tournament_id: uuid.UUID,
-    status: RoundSlotStatus = RoundSlotStatus.OPEN,
     opens_at: datetime | None = None,
     closes_at: datetime | None = None,
 ) -> uuid.UUID:
     slot = RoundSlot(
         tournament_id=tournament_id,
-        status=status,
         opens_at=opens_at or datetime.now(UTC),
         closes_at=closes_at,
     )
@@ -238,10 +235,17 @@ def test_submit_to_a_closed_slot_is_409(
     team = _make_team(db_session)
     assert team.id is not None
     _seed_list(db_session, team.id)
-    slot_id = _open_slot(db_session, team.tournament_id, RoundSlotStatus.CLOSED)
+    now = datetime.now(UTC)
+    slot_id = _open_slot(
+        db_session,
+        team.tournament_id,
+        opens_at=now - timedelta(hours=2),
+        closes_at=now - timedelta(hours=1),
+    )
     _login_team(client, team)
     response = _submit(client, slot_id, _valid_entries(client))
     assert response.status_code == 409
+    assert response.json()["detail"] == "The round slot is closed."
 
 
 def test_submit_before_the_slot_opens_is_409(
@@ -256,25 +260,6 @@ def test_submit_before_the_slot_opens_is_409(
     response = _submit(client, slot_id, _valid_entries(client))
     assert response.status_code == 409
     assert response.json()["detail"] == "The round slot is not open yet."
-
-
-def test_submit_after_the_cut_off_is_409(
-    client: TestClient, db_session: Session
-) -> None:
-    team = _make_team(db_session)
-    assert team.id is not None
-    _seed_list(db_session, team.id)
-    now = datetime.now(UTC)
-    slot_id = _open_slot(
-        db_session,
-        team.tournament_id,
-        opens_at=now - timedelta(hours=2),
-        closes_at=now - timedelta(hours=1),
-    )
-    _login_team(client, team)
-    response = _submit(client, slot_id, _valid_entries(client))
-    assert response.status_code == 409
-    assert response.json()["detail"] == "The cut-off for this round slot has passed."
 
 
 def test_submit_when_not_admitted_is_403(

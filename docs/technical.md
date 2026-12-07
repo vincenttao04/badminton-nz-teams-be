@@ -225,7 +225,6 @@ erDiagram
     RoundSlot {
         int id PK
         int tournament_id FK
-        string status
         datetime opens_at
         datetime closes_at
     }

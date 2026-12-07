@@ -198,21 +198,3 @@ def mark_copied(db: Session, lineup_id: uuid.UUID) -> TieLineup:
     db.commit()
     db.refresh(lineup)
     return lineup
-
-
-def finalize_closed_slot(db: Session, slot: RoundSlot) -> None:
-    """Re-check each team's latest lineup and record the result.
-
-    An official's approval stands; every other latest lineup is re-checked and
-    recorded as submitted or flagged.
-    """
-    assert slot.id is not None
-    for team in _effective_teams(db, slot):
-        assert team.id is not None
-        lineup = latest_lineup(db, slot.id, team.id)
-        if lineup is None or lineup.status is LineupStatus.APPROVED:
-            continue
-        result = _recheck(db, team, _entries(db, lineup))
-        lineup.status = LineupStatus.SUBMITTED if result.ok else LineupStatus.FLAGGED
-        db.add(lineup)
-    db.commit()

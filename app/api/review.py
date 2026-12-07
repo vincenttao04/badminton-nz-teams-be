@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, ConfigDict
@@ -21,7 +21,7 @@ from app.services.review import (
     slot_submissions,
     tournament_slots,
 )
-from app.services.slots import RoundSlotNotFoundError, get_slot
+from app.services.slots import RoundSlotNotFoundError, get_slot, slot_status
 from app.services.tournaments import TournamentNotFoundError
 
 router = APIRouter(tags=["official review"])
@@ -173,7 +173,7 @@ def read_slot_submissions(slot_id: uuid.UUID, db: DbSession) -> SlotSubmissionsR
         ) from exc
     return SlotSubmissionsResponse(
         slot_id=slot_id,
-        status=slot.status,
+        status=slot_status(slot, datetime.now(UTC)),
         submissions=_summaries(slot_submissions(db, slot)),
     )
 
@@ -189,12 +189,13 @@ def read_tournament_dashboard(
             status_code=status.HTTP_404_NOT_FOUND, detail="Tournament not found"
         ) from exc
     dashboard_slots: list[DashboardSlot] = []
+    now = datetime.now(UTC)
     for slot in slots:
         assert slot.id is not None
         dashboard_slots.append(
             DashboardSlot(
                 id=slot.id,
-                status=slot.status,
+                status=slot_status(slot, now),
                 opens_at=slot.opens_at,
                 closes_at=slot.closes_at,
                 submissions=_summaries(slot_submissions(db, slot)),

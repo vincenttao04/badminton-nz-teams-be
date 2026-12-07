@@ -11,7 +11,6 @@ from app.models import (
     Role,
     RoleAssignment,
     RoundSlot,
-    RoundSlotStatus,
     SlotTeam,
     Team,
     Tournament,
@@ -307,12 +306,10 @@ def _slot(
     tournament_id: uuid.UUID,
     opens_at: datetime,
     closes_at: datetime | None = None,
-    status: RoundSlotStatus = RoundSlotStatus.OPEN,
     admit: Team | None = None,
 ) -> uuid.UUID:
     slot = RoundSlot(
         tournament_id=tournament_id,
-        status=status,
         opens_at=opens_at,
         closes_at=closes_at,
     )
@@ -342,7 +339,7 @@ def test_slots_list_only_slots_open_to_the_team_now(
     now = datetime.now(UTC)
     hour = timedelta(hours=1)
     tournament_id = team.tournament_id
-    _slot(db_session, tournament_id, now - 5 * hour, status=RoundSlotStatus.CLOSED)
+    _slot(db_session, tournament_id, now - 5 * hour, closes_at=now - 4 * hour)
     _slot(db_session, tournament_id, now - 4 * hour, closes_at=now - 3 * hour)
     _slot(db_session, tournament_id, now - 2 * hour, admit=other)
     open_now = _slot(db_session, tournament_id, now - hour, closes_at=now + hour)
@@ -353,8 +350,8 @@ def test_slots_list_only_slots_open_to_the_team_now(
     assert response.status_code == 200
     body = response.json()
     assert body["tournament_name"] == "Nationals"
-    # Closed, past its cut-off, for another team, and not open yet are all left
-    # out; the one shown keeps the official's numbering.
+    # Closed, for another team, and not open yet are all left out; the one
+    # shown keeps the official's numbering.
     assert [(s["id"], s["number"]) for s in body["slots"]] == [(str(open_now), 4)]
 
 

@@ -5,9 +5,10 @@ from fastapi.testclient import TestClient
 from sqlmodel import Session
 
 from app.auth.hashing import hash_secret
-from app.models import Association, Role, RoleAssignment, Team, User
+from app.models import Association, Role, RoleAssignment, RoundSlot, Team, User
 
-_OPENS_AT = datetime(2026, 6, 1, 9, 0, tzinfo=UTC)
+# Tomorrow, so a cut-off set from these is always in the future.
+_OPENS_AT = datetime.now(UTC).replace(microsecond=0) + timedelta(days=1)
 _CLOSES_AT = _OPENS_AT + timedelta(hours=2)
 
 
@@ -177,23 +178,108 @@ def test_read_a_missing_slot_is_404(client: TestClient, db_session: Session) -> 
     assert response.status_code == 404
 
 
-def test_close_a_slot(client: TestClient, db_session: Session) -> None:
+def test_close_a_slot_sets_its_cut_off_to_now(
+    client: TestClient, db_session: Session
+) -> None:
+    _login_official(client, db_session)
+    tournament_id = _create_tournament(client)
+    slot = _open_slot(client, tournament_id, closes_at=_CLOSES_AT.isoformat())
+    before = datetime.now(UTC)
+    response = client.patch(f"/v1/slots/{slot['id']}", json={"status": "closed"})
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "closed"
+    assert before <= datetime.fromisoformat(body["closes_at"]) <= datetime.now(UTC)
+
+
+def test_closing_a_closed_slot_keeps_its_close_time(
+    client: TestClient, db_session: Session
+) -> None:
     _login_official(client, db_session)
     tournament_id = _create_tournament(client)
     slot = _open_slot(client, tournament_id)
-    response = client.patch(f"/v1/slots/{slot['id']}", json={"status": "closed"})
-    assert response.status_code == 200
+    first = client.patch(f"/v1/slots/{slot['id']}", json={"status": "closed"})
+    second = client.patch(f"/v1/slots/{slot['id']}", json={"status": "closed"})
+    assert second.json()["closes_at"] == first.json()["closes_at"]
+
+
+def test_a_slot_closes_at_its_cut_off(client: TestClient, db_session: Session) -> None:
+    _login_official(client, db_session)
+    tournament_id = _create_tournament(client)
+    slot = _open_slot(client, tournament_id, closes_at=_CLOSES_AT.isoformat())
+    row = db_session.get(RoundSlot, uuid.UUID(str(slot["id"])))
+    assert row is not None
+    row.closes_at = datetime.now(UTC) - timedelta(minutes=1)
+    db_session.add(row)
+    db_session.commit()
+    response = client.get(f"/v1/slots/{slot['id']}")
     assert response.json()["status"] == "closed"
 
 
-def test_reopen_a_closed_slot(client: TestClient, db_session: Session) -> None:
+def test_closing_a_slot_that_has_not_opened_is_409(
+    client: TestClient, db_session: Session
+) -> None:
+    _login_official(client, db_session)
+    tournament_id = _create_tournament(client)
+    slot = _open_slot(client, tournament_id, opens_at=_OPENS_AT.isoformat())
+    response = client.patch(f"/v1/slots/{slot['id']}", json={"status": "closed"})
+    assert response.status_code == 409
+    assert response.json()["detail"] == "This round slot has not opened yet."
+
+
+def test_reopen_a_closed_slot_with_a_new_cut_off(
+    client: TestClient, db_session: Session
+) -> None:
+    _login_official(client, db_session)
+    tournament_id = _create_tournament(client)
+    slot = _open_slot(client, tournament_id)
+    client.patch(f"/v1/slots/{slot['id']}", json={"status": "closed"})
+    later = (datetime.now(UTC) + timedelta(hours=1)).replace(microsecond=0)
+    response = client.patch(
+        f"/v1/slots/{slot['id']}", json={"closes_at": later.isoformat()}
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "open"
+    assert datetime.fromisoformat(body["closes_at"]) == later
+
+
+def test_a_cut_off_in_the_past_is_rejected(
+    client: TestClient, db_session: Session
+) -> None:
+    _login_official(client, db_session)
+    tournament_id = _create_tournament(client)
+    # Opened an hour ago, so a cut-off a minute ago falls after it opens.
+    opened = (datetime.now(UTC) - timedelta(hours=1)).isoformat()
+    slot = _open_slot(client, tournament_id, opens_at=opened)
+    earlier = (datetime.now(UTC) - timedelta(minutes=1)).isoformat()
+    response = client.patch(f"/v1/slots/{slot['id']}", json={"closes_at": earlier})
+    assert response.status_code == 422
+    assert response.json()["detail"] == "A slot's cut-off must be in the future."
+
+
+def test_close_and_a_new_cut_off_together_are_rejected(
+    client: TestClient, db_session: Session
+) -> None:
+    _login_official(client, db_session)
+    tournament_id = _create_tournament(client)
+    slot = _open_slot(client, tournament_id)
+    response = client.patch(
+        f"/v1/slots/{slot['id']}",
+        json={"status": "closed", "closes_at": _CLOSES_AT.isoformat()},
+    )
+    assert response.status_code == 422
+
+
+def test_reopening_without_a_cut_off_is_rejected(
+    client: TestClient, db_session: Session
+) -> None:
     _login_official(client, db_session)
     tournament_id = _create_tournament(client)
     slot = _open_slot(client, tournament_id)
     client.patch(f"/v1/slots/{slot['id']}", json={"status": "closed"})
     response = client.patch(f"/v1/slots/{slot['id']}", json={"status": "open"})
-    assert response.status_code == 200
-    assert response.json()["status"] == "open"
+    assert response.status_code == 422
 
 
 def test_extend_a_cut_off(client: TestClient, db_session: Session) -> None:
@@ -211,26 +297,6 @@ def test_extend_a_cut_off(client: TestClient, db_session: Session) -> None:
     assert datetime.fromisoformat(
         response.json()["closes_at"]
     ) == datetime.fromisoformat(later)
-
-
-def test_reopen_and_extend_in_one_step(client: TestClient, db_session: Session) -> None:
-    _login_official(client, db_session)
-    tournament_id = _create_tournament(client)
-    slot = _open_slot(
-        client,
-        tournament_id,
-        opens_at=_OPENS_AT.isoformat(),
-        closes_at=_CLOSES_AT.isoformat(),
-    )
-    client.patch(f"/v1/slots/{slot['id']}", json={"status": "closed"})
-    later = (_CLOSES_AT + timedelta(hours=3)).isoformat()
-    response = client.patch(
-        f"/v1/slots/{slot['id']}", json={"status": "open", "closes_at": later}
-    )
-    assert response.status_code == 200
-    body = response.json()
-    assert body["status"] == "open"
-    assert datetime.fromisoformat(body["closes_at"]) == datetime.fromisoformat(later)
 
 
 def test_extend_rejects_a_cut_off_before_it_opens(
@@ -355,9 +421,10 @@ def test_reopen_for_specific_teams_in_one_step(
     team_id = _create_team(db_session, tournament_id, "Eastern")
     slot = _open_slot(client, tournament_id)
     client.patch(f"/v1/slots/{slot['id']}", json={"status": "closed"})
+    later = (datetime.now(UTC) + timedelta(hours=1)).isoformat()
     response = client.patch(
         f"/v1/slots/{slot['id']}",
-        json={"status": "open", "team_ids": [team_id]},
+        json={"closes_at": later, "team_ids": [team_id]},
     )
     assert response.status_code == 200
     assert response.json()["status"] == "open"

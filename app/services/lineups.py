@@ -34,8 +34,7 @@ class NoApprovedListError(Exception):
 
 class SlotClosedError(Exception):
     """Raised when a lineup is submitted while its slot is not taking
-    submissions: closed, not open yet, or past its cut-off. The message says
-    which."""
+    submissions: not open yet, or closed. The message says which."""
 
 
 class TeamNotAdmittedError(Exception):

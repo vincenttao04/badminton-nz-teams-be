@@ -12,7 +12,6 @@ from app.models import (
     Role,
     RoleAssignment,
     RoundSlot,
-    RoundSlotStatus,
     SlotTeam,
     Team,
     TieLineup,
@@ -86,7 +85,6 @@ def _make_team(db_session: Session, tournament_id: uuid.UUID, name: str) -> uuid
 def _open_slot(db_session: Session, tournament_id: uuid.UUID) -> uuid.UUID:
     slot = RoundSlot(
         tournament_id=tournament_id,
-        status=RoundSlotStatus.OPEN,
         opens_at=datetime.now(UTC),
     )
     db_session.add(slot)

@@ -12,16 +12,36 @@ class RoundSlotNotFoundError(Exception):
 
 
 class RoundSlotWindowError(Exception):
-    """Raised when a slot's cut-off would not fall after it opens."""
+    """Raised when a slot's cut-off is not after it opens, or not in the future."""
+
+
+class RoundSlotNotOpenError(Exception):
+    """Raised when closing a slot that has not opened yet."""
 
 
 class RoundSlotTeamError(Exception):
     """Raised when an admitted team does not belong to the slot's tournament."""
 
 
-def _ensure_window(opens_at: datetime, closes_at: datetime | None) -> None:
-    if closes_at is not None and closes_at <= opens_at:
+def _ensure_window(
+    opens_at: datetime, closes_at: datetime | None, now: datetime
+) -> None:
+    if closes_at is None:
+        return
+    if closes_at <= opens_at:
         raise RoundSlotWindowError("A slot's cut-off must fall after it opens.")
+    if closes_at <= now:
+        raise RoundSlotWindowError("A slot's cut-off must be in the future.")
+
+
+def is_closed(slot: RoundSlot, now: datetime) -> bool:
+    """Whether a slot has closed: its cut-off has passed (R-23). Closing a slot
+    early sets its cut-off to that moment, so the cut-off alone decides."""
+    return slot.closes_at is not None and now >= slot.closes_at
+
+
+def slot_status(slot: RoundSlot, now: datetime) -> RoundSlotStatus:
+    return RoundSlotStatus.CLOSED if is_closed(slot, now) else RoundSlotStatus.OPEN
 
 
 def _replace_admitted_teams(
@@ -58,14 +78,15 @@ def open_slot(
     """Open a round slot so its tournament's teams can submit lineups.
 
     Opens now unless a time is given; an optional cut-off can be set here or
-    added later by extending the slot. Passing ``team_ids`` admits only those
-    teams; omitting it admits every team in the tournament.
+    added later by extending the slot. Without one, the slot stays open until an
+    official closes it. Passing ``team_ids`` admits only those teams; omitting
+    it admits every team in the tournament.
     """
-    opened_at = opens_at or datetime.now(UTC)
-    _ensure_window(opened_at, closes_at)
+    now = datetime.now(UTC)
+    opened_at = opens_at or now
+    _ensure_window(opened_at, closes_at, now)
     slot = RoundSlot(
         tournament_id=tournament_id,
-        status=RoundSlotStatus.OPEN,
         opens_at=opened_at,
         closes_at=closes_at,
     )
@@ -112,7 +133,7 @@ def update_slot(
     db: Session,
     slot_id: uuid.UUID,
     *,
-    status: RoundSlotStatus | None = None,
+    close: bool = False,
     closes_at: datetime | None = None,
     team_ids: list[uuid.UUID] | None = None,
 ) -> RoundSlot:
@@ -124,11 +145,15 @@ def update_slot(
     in one step. Applied in a single transaction.
     """
     slot = get_slot(db, slot_id)
+    now = datetime.now(UTC)
+    if close:
+        if now < slot.opens_at:
+            raise RoundSlotNotOpenError("This round slot has not opened yet.")
+        if not is_closed(slot, now):
+            slot.closes_at = now
     if closes_at is not None:
-        _ensure_window(slot.opens_at, closes_at)
+        _ensure_window(slot.opens_at, closes_at, now)
         slot.closes_at = closes_at
-    if status is not None:
-        slot.status = status
     if team_ids is not None:
         _replace_admitted_teams(db, slot, team_ids)
     db.add(slot)
@@ -149,12 +174,9 @@ def team_is_admitted(db: Session, slot_id: uuid.UUID, team_id: uuid.UUID) -> boo
 def closed_reason(slot: RoundSlot, now: datetime) -> str | None:
     """Why a slot is not taking submissions at ``now``, or None when it is.
 
-    A slot takes submissions while it is open, from its opening time until its
-    cut-off (R-23, R-24)."""
-    if slot.status is not RoundSlotStatus.OPEN:
+    A slot takes submissions from its opening time until it closes (R-23)."""
+    if is_closed(slot, now):
         return "The round slot is closed."
     if now < slot.opens_at:
         return "The round slot is not open yet."
-    if slot.closes_at is not None and now >= slot.closes_at:
-        return "The cut-off for this round slot has passed."
     return None
