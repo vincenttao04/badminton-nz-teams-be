@@ -144,14 +144,13 @@ def update_slot(
     closes_at: datetime | None = None,
     team_ids: list[uuid.UUID] | None = None,
 ) -> RoundSlot:
-    """Close a slot now, set a new cut-off, re-admit teams, or change the
-    description.
-
-    Setting ``status`` opens or closes it; ``closes_at`` moves the cut-off;
-    ``team_ids`` replaces the allowlist (an empty list admits all teams). Any
-    combination can be given, so a late Tie can be reopened for specific teams
-    in one step. A ``description`` replaces the current one; an empty one removes it.
-    Applied in a single transaction.
+    """Closing sets the cut-off to now; closing an already closed slot leaves it
+    unchanged. A new cut-off must be in the future, so it can extend an open
+    slot or reopen a closed one (R-24). ``team_ids`` replaces the allowlist;
+    an empty list admits all teams. This allows a closed slot to be reopened
+    for specific teams in one update. ``description`` replaces the current
+    description; an empty one removes it. All changes are applied in a single
+    transaction.
     """
     slot = get_slot(db, slot_id)
     now = datetime.now(UTC)

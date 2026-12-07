@@ -531,3 +531,14 @@ def test_change_keep_and_remove_a_description(
     assert kept.json()["description"] == "Ties starting at 2pm"
     removed = client.patch(url, json={"description": ""})
     assert removed.json()["description"] is None
+
+
+def test_a_changed_description_is_trimmed_and_limited(
+    client: TestClient, db_session: Session
+) -> None:
+    _login_official(client, db_session)
+    tournament_id = _create_tournament(client)
+    slot = _open_slot(client, tournament_id, description="Semi-finals")
+    url = f"/v1/slots/{slot['id']}"
+    assert client.patch(url, json={"description": "x" * 101}).status_code == 422
+    assert client.patch(url, json={"description": "   "}).json()["description"] is None

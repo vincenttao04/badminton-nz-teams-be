@@ -44,7 +44,7 @@ class SlotUpdate(BaseModel):
     # "closed" closes the slot now. A new closes_at extends an open slot or
     # reopens a closed one. A description replaces the current one; an empty
     # one (or null) removes it, and leaving it out keeps it.
-    description: str | None = None
+    description: Description | None = None
     status: Literal[RoundSlotStatus.CLOSED] | None = None
     closes_at: AwareDatetime | None = None
     team_ids: list[uuid.UUID] | None = None
