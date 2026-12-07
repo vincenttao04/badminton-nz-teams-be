@@ -9,6 +9,7 @@ from app.api.deps import DbSession, get_current_session, require_roles
 from app.models import Role, RoundSlot
 from app.models.enums import RoundSlotStatus
 from app.services.slots import (
+    RoundSlotClosedError,
     RoundSlotNotFoundError,
     RoundSlotNotOpenError,
     RoundSlotOpenedError,
@@ -185,7 +186,7 @@ def update_round_slot(
         )
     except RoundSlotNotFoundError as exc:
         raise _slot_not_found() from exc
-    except RoundSlotNotOpenError as exc:
+    except (RoundSlotNotOpenError, RoundSlotClosedError) as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail=str(exc)
         ) from exc

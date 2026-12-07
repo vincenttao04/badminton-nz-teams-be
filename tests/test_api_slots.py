@@ -542,3 +542,18 @@ def test_a_changed_description_is_trimmed_and_limited(
     url = f"/v1/slots/{slot['id']}"
     assert client.patch(url, json={"description": "x" * 101}).status_code == 422
     assert client.patch(url, json={"description": "   "}).json()["description"] is None
+
+
+def test_a_closed_slot_can_only_be_reopened(
+    client: TestClient, db_session: Session
+) -> None:
+    _login_official(client, db_session)
+    tournament_id = _create_tournament(client)
+    team_id = _create_team(db_session, tournament_id, "Northern")
+    slot = _open_slot(client, tournament_id, description="Semi-finals")
+    url = f"/v1/slots/{slot['id']}"
+    client.patch(url, json={"status": "closed"})
+
+    assert client.patch(url, json={"description": "Final"}).status_code == 409
+    assert client.patch(url, json={"team_ids": [team_id]}).status_code == 409
+    assert client.get(url).json()["description"] == "Semi-finals"

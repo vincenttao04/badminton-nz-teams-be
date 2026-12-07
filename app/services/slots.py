@@ -23,6 +23,10 @@ class RoundSlotOpenedError(Exception):
     """Raised when deleting a slot that has already opened."""
 
 
+class RoundSlotClosedError(Exception):
+    """Raised when changing a closed slot other than by reopening it."""
+
+
 class RoundSlotTeamError(Exception):
     """Raised when an admitted team does not belong to the slot's tournament."""
 
@@ -144,16 +148,20 @@ def update_slot(
     closes_at: datetime | None = None,
     team_ids: list[uuid.UUID] | None = None,
 ) -> RoundSlot:
-    """Closing sets the cut-off to now; closing an already closed slot leaves it
-    unchanged. A new cut-off must be in the future, so it can extend an open
-    slot or reopen a closed one (R-24). ``team_ids`` replaces the allowlist;
-    an empty list admits all teams. This allows a closed slot to be reopened
-    for specific teams in one update. ``description`` replaces the current
-    description; an empty one removes it. All changes are applied in a single
-    transaction.
+    """Close a slot now, set a new cut-off, update admitted teams, or change
+    the description.
+
+    Closing sets the cut-off to now. A new cut-off must be in the future, so it
+    can extend an open slot or reopen a closed one (R-24). A closed slot cannot
+    otherwise be changed. ``team_ids`` replaces the allowlist; an empty list
+    admits all teams. ``description`` replaces the current one; an empty value
+    removes it. All changes are applied in a single transaction.
     """
     slot = get_slot(db, slot_id)
     now = datetime.now(UTC)
+    # A closed slot is a record: only a reopen (a new cut-off) changes it.
+    if is_closed(slot, now) and closes_at is None and not close:
+        raise RoundSlotClosedError("This round slot is closed. Reopen it to change it.")
     if close:
         if now < slot.opens_at:
             raise RoundSlotNotOpenError("This round slot has not opened yet.")
