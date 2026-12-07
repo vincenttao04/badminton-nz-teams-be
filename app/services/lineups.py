@@ -1,4 +1,5 @@
 import uuid
+from collections import Counter
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -47,6 +48,16 @@ class LineupShapeError(Exception):
 
 class UnknownPlayerError(Exception):
     """Raised when a lineup entry references a player that does not exist."""
+
+
+@dataclass(frozen=True)
+class Submission:
+    """The outcome of a submit: the team's current lineup in the slot, its
+    check, and whether this submit created it (False when nothing changed)."""
+
+    lineup: TieLineup
+    result: ValidationResult
+    created: bool
 
 
 @dataclass(frozen=True)
@@ -158,16 +169,42 @@ def _enforce_known_players(db: Session, lineup: Lineup) -> None:
                 raise UnknownPlayerError("A lineup entry references an unknown player.")
 
 
+def _matches(entries: list[Entry]) -> Counter[tuple[Event, int, frozenset[uuid.UUID]]]:
+    """Each match as its event, position, and players, whichever player of a
+    pair is listed first."""
+    return Counter((entry.event, entry.position, entry.players()) for entry in entries)
+
+
+def _unchanged(db: Session, current: TieLineup, lineup: Lineup) -> bool:
+    """Whether a lineup has exactly the same matches as the current one."""
+    assert current.id is not None
+    rows = db.exec(
+        select(LineupEntry).where(LineupEntry.tie_lineup_id == current.id)
+    ).all()
+    stored = [
+        Entry(
+            event=row.event,
+            position=row.position,
+            player_id=row.player_id,
+            partner_id=row.partner_id,
+        )
+        for row in rows
+    ]
+    return _matches(stored) == _matches(lineup.entries)
+
+
 def submit_lineup(
     db: Session, team: Team, round_slot_id: uuid.UUID, lineup: Lineup
-) -> tuple[TieLineup, ValidationResult]:
+) -> Submission:
     """Record a team's lineup submission into an open slot.
 
     Each submission is a new immutable version that supersedes the team's
     previous one in that slot. The lineup is recorded whatever the check says:
     a passing lineup is ``submitted``, a blocking one is ``flagged`` for the
-    official to review. Rejects a slot outside its open window, a team not
-    admitted, a lineup of the wrong shape, or a team with no approved list.
+    official to review. A lineup with the same matches as the current one
+    creates no version: the current one is returned. Rejects a slot outside its
+    open window, a team not admitted, a lineup of the wrong shape, or a team with
+    no approved list.
     """
     assert team.id is not None
     slot = get_slot(db, round_slot_id)
@@ -190,6 +227,11 @@ def submit_lineup(
             TieLineup.team_id == team.id,
         )
     ).all()
+    current = next(
+        (row for row in existing if row.status is not LineupStatus.SUPERSEDED), None
+    )
+    if current is not None and _unchanged(db, current, lineup):
+        return Submission(lineup=current, result=result, created=False)
     next_version = max((row.version for row in existing), default=0) + 1
     for row in existing:
         if row.status is not LineupStatus.SUPERSEDED:
@@ -217,4 +259,4 @@ def submit_lineup(
         )
     db.commit()
     db.refresh(submission)
-    return submission, result
+    return Submission(lineup=submission, result=result, created=True)

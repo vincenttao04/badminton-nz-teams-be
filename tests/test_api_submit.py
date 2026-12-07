@@ -214,7 +214,13 @@ def test_resubmit_supersedes_the_previous_version(
     _login_team(client, team)
     entries = _valid_entries(client)
     _submit(client, slot_id, entries)
-    second = _submit(client, slot_id, entries)
+    # Swap the singles: a real change (it breaks the list order, so it is flagged).
+    changed = [
+        {**entries[0], "player_id": entries[1]["player_id"]},
+        {**entries[1], "player_id": entries[0]["player_id"]},
+        entries[2],
+    ]
+    second = _submit(client, slot_id, changed)
     assert second.status_code == 201
     assert second.json()["version"] == 2
 
@@ -226,7 +232,35 @@ def test_resubmit_supersedes_the_previous_version(
     ).all()
     by_version = {row.version: row.status.value for row in rows}
     assert by_version[1] == "superseded"
-    assert by_version[2] == "submitted"
+    assert by_version[2] == "flagged"
+
+
+def test_an_unchanged_resubmit_keeps_the_current_version(
+    client: TestClient, db_session: Session
+) -> None:
+    team = _make_team(db_session)
+    assert team.id is not None
+    _seed_list(db_session, team.id)
+    slot_id = _open_slot(db_session, team.tournament_id)
+    _login_team(client, team)
+    entries = _valid_entries(client)
+    first = _submit(client, slot_id, entries)
+    # The same matches in a different order, with the pair listed the other way.
+    pair = entries[2]
+    same = [
+        {**pair, "player_id": pair["partner_id"], "partner_id": pair["player_id"]},
+        entries[1],
+        entries[0],
+    ]
+    again = _submit(client, slot_id, same)
+    assert again.status_code == 200
+    assert again.json()["id"] == first.json()["id"]
+    assert again.json()["version"] == 1
+
+    rows = db_session.exec(
+        select(TieLineup).where(TieLineup.round_slot_id == slot_id)
+    ).all()
+    assert len(rows) == 1
 
 
 def test_submit_to_a_closed_slot_is_409(

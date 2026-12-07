@@ -323,10 +323,17 @@ def _slot(
     return slot.id
 
 
-def _submit(client: TestClient, slot_id: uuid.UUID) -> None:
+def _submit(
+    client: TestClient,
+    slot_id: uuid.UUID,
+    entries: list[dict[str, object]] | None = None,
+) -> None:
     response = client.post(
         "/v1/lineup/submit",
-        json={"round_slot_id": str(slot_id), "entries": _valid_entries(_units(client))},
+        json={
+            "round_slot_id": str(slot_id),
+            "entries": entries or _valid_entries(_units(client)),
+        },
     )
     assert response.status_code == 201, response.text
 
@@ -365,7 +372,10 @@ def test_slots_carry_the_latest_lineup(client: TestClient, db_session: Session) 
     assert client.get("/v1/lineup/slots").json()["slots"][0]["lineup"] is None
 
     _submit(client, slot_id)
-    _submit(client, slot_id)
+    units = _units(client)
+    changed = _valid_entries(units)
+    changed[1]["player_id"] = _player_id(units, "mens_singles", 3)  # Cat for Bea
+    _submit(client, slot_id, changed)
     lineup = client.get("/v1/lineup/slots").json()["slots"][0]["lineup"]
     assert lineup["version"] == 2
     assert lineup["status"] == "submitted"
