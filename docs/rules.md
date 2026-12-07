@@ -29,17 +29,17 @@ The Tie Format gives a count of Matches per Event, and a Tie Lineup fills one en
 
 | ID | Rule | Check type |
 | --- | --- | --- |
-| R-23 | A Tie Lineup can be submitted only while its round slot is open; once the slot closes, submission is blocked. | Automatic (state) |
-| R-24 | A Technical Official sets each slot's cut-off and may extend it, or reopen a closed slot for specific teams; an extension or reopen lets the affected teams submit again. | Automatic (state) |
+| R-23 | A Tie Lineup can be submitted only while its round slot is open, from its opening time until its cut-off. A slot closes automatically at its cut-off; closing it early sets the cut-off to that moment. Once closed, submission is blocked. | Automatic (state) |
+| R-24 | A Technical Official sets each slot's cut-off and may extend it, or reopen a closed slot for chosen teams with a new cut-off in the future. A closed slot changes only by being reopened. A slot that has not opened can be deleted; once opened it can only be closed. | Automatic (state) |
 | R-25 | A round slot may be limited to specific teams; a team not included in the slot cannot submit to it. | Automatic |
 
 ## Submission and versioning (both phases)
 
 | ID | Rule | Check type |
 | --- | --- | --- |
-| R-19 | A Team may submit multiple times while submission is open; the latest submission is the one in effect, and earlier ones are marked superseded. | Automatic |
+| R-19 | A Team may submit multiple times while submission is open; the latest submission is the one in effect, and earlier ones are marked superseded. Each submission is checked when received, and that result is its record. | Automatic |
 | R-22 | A retry after an unclear submission result must not create a duplicate; the idempotency key returns the original outcome instead. | Automatic |
-| R-27 | When a round slot closes, the final check runs on each team's latest lineup, and that result is the authoritative record. | Automatic |
+| R-32 | A resubmission with the same matches as the team's current lineup (the same players in each Event and Position, in any order) creates no new version; the current version is returned. | Automatic |
 
 ## Ranked Team List ordering (Phase A, later release)
 
@@ -78,3 +78,4 @@ Never reuse these numbers. They are kept here so references do not silently reso
 
 - **R-14 to R-18** — Substitution rules. Substitutions are out of the system's scope; they are handled by officials during play.
 - **R-21** — "A Tie Lineup submitted after a Tie has overrun is still accepted and marked late." Replaced by the round-slot model: submission is gated by an open slot (R-23), and overruns are handled by the official extending or reopening the slot (R-24).
+- **R-27** — "When a round slot closes, the final check runs on each team's latest lineup, and that result is the authoritative record." Retired: a slot closes automatically at its cut-off, so each lineup's check on submission is its record (R-19).

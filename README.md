@@ -8,7 +8,7 @@ Stack: Python, FastAPI, SQLModel, PostgreSQL.
 
 Start with [CLAUDE.md](CLAUDE.md) for a short project summary, the stack, the key decisions, and the engineering standards. The detailed planning docs live in [docs/](docs/):
 
-- [docs/non-technical.md](docs/non-technical.md): problem, domain, current state, and all requirements (user roles, the 39 user stories, non-functional requirements).
+- [docs/non-technical.md](docs/non-technical.md): problem, domain, current state, and all requirements (user roles, user stories, non-functional requirements).
 - [docs/technical.md](docs/technical.md): architecture, system design, workflows, technical decisions, the ERD, API design, security, deployment, testing, and the implementation plan.
 - [docs/glossary.md](docs/glossary.md): domain term definitions.
 - [docs/rules.md](docs/rules.md): the domain rules as testable statements.

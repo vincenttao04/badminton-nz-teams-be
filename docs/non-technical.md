@@ -250,8 +250,10 @@ As a Technical Official, I want to open a round slot for a wave of Ties and clos
 **Acceptance criteria**
 
 - Given a wave of Ties is known, I can open a round slot, and teams can submit their lineups while it is open.
-- Given that a round slot is open, I can close it at a cut-off point, after which the system accepts no further submissions.
-- Given a slot closes, the system runs the final check on each team's latest lineup.
+- Given that a round slot is open, it closes automatically at its cut-off, and I can close it earlier; after it closes the system accepts no further submissions.
+- Given a slot closes, each team's latest lineup and its check on submission are the record.
+- Given I open a round slot, I can add an optional one-line description, which teams also see.
+- Given a round slot has not opened yet, I can delete it.
 
 *Source: Solution Outline, Phase B, round slot; Problem Definition, Operational Characteristics, unpredictable draw.*
 
@@ -265,7 +267,8 @@ As a Technical Official, I want to choose which teams can submit to a round slot
 
 - Given that I open a round slot, I can select the teams that may submit or deselect the teams that are not playing.
 - Given that a team is not selected, it cannot submit to that slot.
-- Given the later stages where some teams do not play, only the selected teams appear in the slot.
+- Given the later stages where some teams do not play, only the selected teams appear in the slot, with the tournament's other teams listed apart.
+- Given a team is removed after submitting, its lineup stays visible, marked not admitted.
 
 *Source: Problem Definition, Operational Characteristics, some teams may not play; Solution Outline, Phased Delivery.*
 
@@ -277,7 +280,8 @@ As a Technical Official, I want to reopen a closed slot for specific teams or ex
 
 **Acceptance criteria**
 
-- Given that a round slot has closed, I can reopen it for specific teams.
+- Given that a round slot has closed, I can reopen it with a new cut-off and choose which teams may submit.
+- Given a round slot has closed, nothing about it changes unless it is reopened.
 - Given a round slot is open, I can extend its cut-off when earlier Ties run late.
 - Given a reopen or an extension, the system records who did it and when.
 
@@ -296,6 +300,7 @@ As a Coach, I want to build a Tie Lineup for an upcoming Tie from our Approved T
 - Given the Tie Format, the system shows how many matches each Event needs.
 - Given that I place players and pairs, the system only lets me choose from our Approved Team List.
 - Given a player is already in another match of the same Event, the system prevents it, but allows the player across different Events.
+- Given I pick a player or pair already used in the same Event, the system moves them to the new position, and shows where each player is already picked.
 
 *Source: Rules, Selecting a Tie Lineup; US-01 (Tie Format).*
 
@@ -321,6 +326,7 @@ As a Team Manager, I want to submit our Tie Lineup for the current round, so tha
 
 - Given that the round slot is open, when I submit the lineup, the system records it with a timestamp.
 - Given the slot is open, I can resubmit as often as needed, and the latest submission is the one in effect.
+- Given my lineup has not changed since my last submission, I cannot submit it again, and a repeated submission creates no new version.
 - Given that the slot has closed, the system no longer accepts further submissions.
 
 *Source: Solution Outline, Phase B (round slot); Problem Definition, Operational Characteristics.*
@@ -351,7 +357,7 @@ As a Technical Official, I want the system to check each Tie Lineup against the 
 - Given a submission, the system confirms that every player and pair is from the Approved Team List.
 - Given that a player appears in more than one match of the same Event, the system flags it.
 - Given that the relative ranking order within an Event is broken, the system flags it.
-- Given that the slot closes, the system runs a final check on each team's latest lineup, and this result is the record.
+- Given a submission, the system checks it when received, and that result is the record.
 - Given a valid lineup, I can approve it; given an invalid one, I can flag it for the Referee to resolve.
 
 *Source: Rules, Selecting a Tie Lineup; Solution Outline, Phase B.*
@@ -367,6 +373,7 @@ As a Technical Official, I want a single dashboard for a tournament, so that I c
 - Given a tournament, I can see its round slots and whether each is open or closed.
 - Given an open slot, I can see which teams have submitted and which are outstanding, with each lineup's check result.
 - Given that Ties run in parallel, the dashboard shows the current state across the slot at once.
+- Given an open slot, the dashboard refreshes every 30 seconds, shows when it last updated, and I can refresh it myself.
 
 *Source: Solution Outline, Phase B; Problem Definition, Operational Characteristics, parallel Ties.*
 
