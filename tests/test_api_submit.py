@@ -2,6 +2,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlmodel import Session, select
 
@@ -16,6 +17,7 @@ from app.models import (
     Tournament,
 )
 from app.models.enums import Event
+from app.services import lineups as lineup_service
 from app.services.approved_lists import (
     ApprovedListEntryInput,
     PlayerInput,
@@ -261,6 +263,37 @@ def test_an_unchanged_resubmit_keeps_the_current_version(
         select(TieLineup).where(TieLineup.round_slot_id == slot_id)
     ).all()
     assert len(rows) == 1
+
+
+def test_a_submit_that_loses_a_race_retries_against_the_winner(
+    client: TestClient, db_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    team = _make_team(db_session)
+    assert team.id is not None
+    _seed_list(db_session, team.id)
+    slot_id = _open_slot(db_session, team.tournament_id)
+    _login_team(client, team)
+    entries = _valid_entries(client)
+    _submit(client, slot_id, entries)
+
+    # The first save reuses version 1, as if another submit had just saved it.
+    real = lineup_service._next_version
+    calls: list[int] = []
+
+    def clashing(existing: Any) -> int:
+        calls.append(1)
+        return 1 if len(calls) == 1 else real(existing)
+
+    monkeypatch.setattr(lineup_service, "_next_version", clashing)
+    changed = [
+        {**entries[0], "player_id": entries[1]["player_id"]},
+        {**entries[1], "player_id": entries[0]["player_id"]},
+        entries[2],
+    ]
+    response = _submit(client, slot_id, changed)
+    assert response.status_code == 201
+    assert response.json()["version"] == 2
+    assert len(calls) == 2
 
 
 def test_submit_to_a_closed_slot_is_409(

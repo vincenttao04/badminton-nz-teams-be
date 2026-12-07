@@ -1,8 +1,10 @@
 import uuid
 from collections import Counter
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, col, select
 
 from app.models import (
@@ -193,6 +195,63 @@ def _unchanged(db: Session, current: TieLineup, lineup: Lineup) -> bool:
     return _matches(stored) == _matches(lineup.entries)
 
 
+def _next_version(existing: Sequence[TieLineup]) -> int:
+    return max((row.version for row in existing), default=0) + 1
+
+
+def _record(
+    db: Session,
+    team_id: uuid.UUID,
+    round_slot_id: uuid.UUID,
+    lineup: Lineup,
+    result: ValidationResult,
+) -> Submission:
+    """Save a checked lineup as the team's new version in the slot, superseding
+    the current one, or return the current one when nothing changed."""
+    status = LineupStatus.SUBMITTED if result.ok else LineupStatus.FLAGGED
+
+    existing = db.exec(
+        select(TieLineup).where(
+            TieLineup.round_slot_id == round_slot_id,
+            TieLineup.team_id == team_id,
+        )
+    ).all()
+    current = next(
+        (row for row in existing if row.status is not LineupStatus.SUPERSEDED), None
+    )
+    if current is not None and _unchanged(db, current, lineup):
+        return Submission(lineup=current, result=result, created=False)
+
+    next_version = _next_version(existing)
+    for row in existing:
+        if row.status is not LineupStatus.SUPERSEDED:
+            row.status = LineupStatus.SUPERSEDED
+            db.add(row)
+
+    submission = TieLineup(
+        round_slot_id=round_slot_id,
+        team_id=team_id,
+        version=next_version,
+        status=status,
+    )
+    db.add(submission)
+    db.flush()
+    assert submission.id is not None
+    for entry in lineup.entries:
+        db.add(
+            LineupEntry(
+                tie_lineup_id=submission.id,
+                event=entry.event,
+                position=entry.position,
+                player_id=entry.player_id,
+                partner_id=entry.partner_id,
+            )
+        )
+    db.commit()
+    db.refresh(submission)
+    return Submission(lineup=submission, result=result, created=True)
+
+
 def submit_lineup(
     db: Session, team: Team, round_slot_id: uuid.UUID, lineup: Lineup
 ) -> Submission:
@@ -219,44 +278,11 @@ def submit_lineup(
     _enforce_known_players(db, lineup)
 
     result = check_team_lineup(db, team, lineup)
-    status = LineupStatus.SUBMITTED if result.ok else LineupStatus.FLAGGED
-
-    existing = db.exec(
-        select(TieLineup).where(
-            TieLineup.round_slot_id == round_slot_id,
-            TieLineup.team_id == team.id,
-        )
-    ).all()
-    current = next(
-        (row for row in existing if row.status is not LineupStatus.SUPERSEDED), None
-    )
-    if current is not None and _unchanged(db, current, lineup):
-        return Submission(lineup=current, result=result, created=False)
-    next_version = max((row.version for row in existing), default=0) + 1
-    for row in existing:
-        if row.status is not LineupStatus.SUPERSEDED:
-            row.status = LineupStatus.SUPERSEDED
-            db.add(row)
-
-    submission = TieLineup(
-        round_slot_id=round_slot_id,
-        team_id=team.id,
-        version=next_version,
-        status=status,
-    )
-    db.add(submission)
-    db.flush()
-    assert submission.id is not None
-    for entry in lineup.entries:
-        db.add(
-            LineupEntry(
-                tie_lineup_id=submission.id,
-                event=entry.event,
-                position=entry.position,
-                player_id=entry.player_id,
-                partner_id=entry.partner_id,
-            )
-        )
-    db.commit()
-    db.refresh(submission)
-    return Submission(lineup=submission, result=result, created=True)
+    try:
+        return _record(db, team.id, round_slot_id, lineup, result)
+    except IntegrityError:
+        # Another submit for this team and slot was saved first. Try once more
+        # against it: the same lineup comes back unchanged, and a different one
+        # becomes the next version.
+        db.rollback()
+        return _record(db, team.id, round_slot_id, lineup, result)
