@@ -381,6 +381,19 @@ def test_slots_carry_the_latest_lineup(client: TestClient, db_session: Session) 
     assert lineup["status"] == "submitted"
 
 
+def test_slots_carry_the_description(client: TestClient, db_session: Session) -> None:
+    team = _make_team(db_session)
+    opened = datetime.now(UTC) - timedelta(hours=1)
+    slot = db_session.get(RoundSlot, _slot(db_session, team.tournament_id, opened))
+    assert slot is not None
+    slot.description = "Semi-finals"
+    db_session.add(slot)
+    db_session.commit()
+    _login_team(client, team)
+    slots = client.get("/v1/lineup/slots").json()["slots"]
+    assert slots[0]["description"] == "Semi-finals"
+
+
 def test_slots_require_a_team_session(client: TestClient) -> None:
     assert client.get("/v1/lineup/slots").status_code == 401
 

@@ -85,6 +85,7 @@ class TeamLineupSummary(BaseModel):
 
 class TeamSlotResponse(BaseModel):
     id: uuid.UUID
+    description: str | None
     # Opening order among all the tournament's slots, as officials number them.
     number: int
     opens_at: datetime
@@ -237,6 +238,7 @@ def read_team_slots(team: CurrentTeam, db: DbSession) -> TeamSlotsResponse:
         slots.append(
             TeamSlotResponse(
                 id=item.slot.id,
+                description=item.slot.description,
                 number=item.number,
                 opens_at=item.slot.opens_at,
                 closes_at=item.slot.closes_at,

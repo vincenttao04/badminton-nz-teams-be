@@ -1,9 +1,9 @@
 import uuid
 from datetime import UTC, datetime
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import AwareDatetime, BaseModel, ConfigDict
+from pydantic import AwareDatetime, BaseModel, ConfigDict, StringConstraints
 
 from app.api.deps import DbSession, get_current_session, require_roles
 from app.models import Role, RoundSlot
@@ -29,14 +29,22 @@ router = APIRouter(tags=["round slots"])
 _require_official = Depends(require_roles(Role.TECHNICAL_OFFICIAL))
 _require_session = Depends(get_current_session)
 
+# One line on what a slot is for. Officials and teams both see it.
+Description = Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)]
+
 
 class SlotOpen(BaseModel):
+    description: Description | None = None
     opens_at: AwareDatetime | None = None
     closes_at: AwareDatetime | None = None
     team_ids: list[uuid.UUID] | None = None
 
 
 class SlotUpdate(BaseModel):
+    # "closed" closes the slot now. A new closes_at extends an open slot or
+    # reopens a closed one. A description replaces the current one; an empty
+    # one (or null) removes it, and leaving it out keeps it.
+    description: str | None = None
     status: Literal[RoundSlotStatus.CLOSED] | None = None
     closes_at: AwareDatetime | None = None
     team_ids: list[uuid.UUID] | None = None
@@ -45,6 +53,7 @@ class SlotUpdate(BaseModel):
 class SlotResponse(BaseModel):
     id: uuid.UUID
     tournament_id: uuid.UUID
+    description: str | None
     status: RoundSlotStatus
     opens_at: datetime
     closes_at: datetime | None
@@ -107,6 +116,7 @@ def open_round_slot(
         slot = open_slot(
             db,
             tournament_id=tournament_id,
+            description=body.description,
             opens_at=body.opens_at,
             closes_at=body.closes_at,
             team_ids=body.team_ids,
@@ -150,8 +160,13 @@ def list_round_slot_teams(slot_id: uuid.UUID, db: DbSession) -> SlotTeamsRespons
 def update_round_slot(
     slot_id: uuid.UUID, body: SlotUpdate, db: DbSession
 ) -> SlotResponse:
-    if body.status is None and body.closes_at is None and body.team_ids is None:
-        raise _unprocessable("Close the slot, set a new cut-off, or choose teams.")
+    if body.status is not None and body.closes_at is not None:
+        raise _unprocessable("Close the slot or set a new cut-off, not both.")
+    if not body.model_fields_set:
+        raise _unprocessable(
+            "Close the slot, set a new cut-off, choose teams, "
+            "or change the description."
+        )
     if body.status is not None and body.closes_at is not None:
         raise _unprocessable("Close the slot or set a new cut-off, not both.")
     try:
@@ -161,6 +176,12 @@ def update_round_slot(
             close=body.status is not None,
             closes_at=body.closes_at,
             team_ids=body.team_ids,
+            # Sent but empty clears it; left out keeps it.
+            description=(
+                (body.description or "")
+                if "description" in body.model_fields_set
+                else None
+            ),
         )
     except RoundSlotNotFoundError as exc:
         raise _slot_not_found() from exc

@@ -75,22 +75,24 @@ def open_slot(
     db: Session,
     *,
     tournament_id: uuid.UUID,
+    description: str | None = None,
     opens_at: datetime | None = None,
     closes_at: datetime | None = None,
     team_ids: list[uuid.UUID] | None = None,
 ) -> RoundSlot:
     """Open a round slot so its tournament's teams can submit lineups.
 
-    Opens now unless a time is given; an optional cut-off can be set here or
-    added later by extending the slot. Without one, the slot stays open until an
-    official closes it. Passing ``team_ids`` admits only those teams; omitting
-    it admits every team in the tournament.
+    An empty description is stored as none. Opens now unless a time is given; an
+    optional cut-off can be set here or added later by extending the slot. Without one,
+    the slot stays open until an official closes it. Passing ``team_ids`` admits only
+    those teams; omitting it admits every team in the tournament.
     """
     now = datetime.now(UTC)
     opened_at = opens_at or now
     _ensure_window(opened_at, closes_at, now)
     slot = RoundSlot(
         tournament_id=tournament_id,
+        description=description or None,
         opens_at=opened_at,
         closes_at=closes_at,
     )
@@ -137,16 +139,19 @@ def update_slot(
     db: Session,
     slot_id: uuid.UUID,
     *,
+    description: str | None = None,
     close: bool = False,
     closes_at: datetime | None = None,
     team_ids: list[uuid.UUID] | None = None,
 ) -> RoundSlot:
-    """Close, reopen, extend, or re-admit teams for a slot.
+    """Close a slot now, set a new cut-off, re-admit teams, or change the
+    description.
 
     Setting ``status`` opens or closes it; ``closes_at`` moves the cut-off;
     ``team_ids`` replaces the allowlist (an empty list admits all teams). Any
     combination can be given, so a late Tie can be reopened for specific teams
-    in one step. Applied in a single transaction.
+    in one step. A ``description`` replaces the current one; an empty one removes it.
+    Applied in a single transaction.
     """
     slot = get_slot(db, slot_id)
     now = datetime.now(UTC)
@@ -160,6 +165,8 @@ def update_slot(
         slot.closes_at = closes_at
     if team_ids is not None:
         _replace_admitted_teams(db, slot, team_ids)
+    if description is not None:
+        slot.description = description or None
     db.add(slot)
     db.commit()
     db.refresh(slot)

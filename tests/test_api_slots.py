@@ -103,6 +103,7 @@ def test_open_a_slot_defaults_to_open_now(
     tournament_id = _create_tournament(client)
     slot = _open_slot(client, tournament_id)
     assert slot["status"] == "open"
+    assert slot["description"] is None
     assert slot["tournament_id"] == tournament_id
     assert slot["opens_at"] is not None
     assert slot["closes_at"] is None
@@ -491,3 +492,42 @@ def test_delete_without_the_official_role_is_forbidden(
     _login_plain(client, db_session)
     response = client.delete(f"/v1/slots/{uuid.uuid4()}")
     assert response.status_code == 403
+
+
+def test_open_a_slot_with_a_description(
+    client: TestClient, db_session: Session
+) -> None:
+    _login_official(client, db_session)
+    tournament_id = _create_tournament(client)
+    slot = _open_slot(client, tournament_id, description="  Semi-finals  ")
+    assert slot["description"] == "Semi-finals"
+    dashboard = client.get(f"/v1/tournaments/{tournament_id}/dashboard").json()
+    assert dashboard["slots"][0]["description"] == "Semi-finals"
+
+
+def test_a_description_over_100_characters_is_rejected(
+    client: TestClient, db_session: Session
+) -> None:
+    _login_official(client, db_session)
+    tournament_id = _create_tournament(client)
+    response = client.post(
+        f"/v1/tournaments/{tournament_id}/slots", json={"description": "x" * 101}
+    )
+    assert response.status_code == 422
+
+
+def test_change_keep_and_remove_a_description(
+    client: TestClient, db_session: Session
+) -> None:
+    _login_official(client, db_session)
+    tournament_id = _create_tournament(client)
+    slot = _open_slot(client, tournament_id, description="Semi-finals")
+    url = f"/v1/slots/{slot['id']}"
+
+    changed = client.patch(url, json={"description": "Ties starting at 2pm"})
+    assert changed.json()["description"] == "Ties starting at 2pm"
+    # Leaving it out of an update keeps it.
+    kept = client.patch(url, json={"closes_at": _CLOSES_AT.isoformat()})
+    assert kept.json()["description"] == "Ties starting at 2pm"
+    removed = client.patch(url, json={"description": ""})
+    assert removed.json()["description"] is None

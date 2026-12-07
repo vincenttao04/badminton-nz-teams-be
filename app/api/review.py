@@ -55,6 +55,7 @@ class SlotSubmissionsResponse(BaseModel):
 
 class DashboardSlot(BaseModel):
     id: uuid.UUID
+    description: str | None
     status: RoundSlotStatus
     opens_at: datetime
     closes_at: datetime | None
@@ -195,6 +196,7 @@ def read_tournament_dashboard(
         dashboard_slots.append(
             DashboardSlot(
                 id=slot.id,
+                description=slot.description,
                 status=slot_status(slot, now),
                 opens_at=slot.opens_at,
                 closes_at=slot.closes_at,
