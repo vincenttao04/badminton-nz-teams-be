@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, ConfigDict
@@ -21,7 +21,7 @@ from app.services.review import (
     slot_submissions,
     tournament_slots,
 )
-from app.services.slots import RoundSlotNotFoundError, get_slot
+from app.services.slots import RoundSlotNotFoundError, get_slot, slot_status
 from app.services.tournaments import TournamentNotFoundError
 
 router = APIRouter(tags=["official review"])
@@ -40,6 +40,7 @@ class PlayerRef(BaseModel):
 class SubmissionSummary(BaseModel):
     team_id: uuid.UUID
     team_name: str
+    admitted: bool
     submitted: bool
     lineup_id: uuid.UUID | None
     version: int | None
@@ -55,6 +56,7 @@ class SlotSubmissionsResponse(BaseModel):
 
 class DashboardSlot(BaseModel):
     id: uuid.UUID
+    description: str | None
     status: RoundSlotStatus
     opens_at: datetime
     closes_at: datetime | None
@@ -102,6 +104,7 @@ def _summaries(items: list[TeamSubmission]) -> list[SubmissionSummary]:
             SubmissionSummary(
                 team_id=item.team.id,
                 team_name=item.team.name,
+                admitted=item.admitted,
                 submitted=lineup is not None,
                 lineup_id=lineup.id if lineup is not None else None,
                 version=lineup.version if lineup is not None else None,
@@ -173,7 +176,7 @@ def read_slot_submissions(slot_id: uuid.UUID, db: DbSession) -> SlotSubmissionsR
         ) from exc
     return SlotSubmissionsResponse(
         slot_id=slot_id,
-        status=slot.status,
+        status=slot_status(slot, datetime.now(UTC)),
         submissions=_summaries(slot_submissions(db, slot)),
     )
 
@@ -189,12 +192,14 @@ def read_tournament_dashboard(
             status_code=status.HTTP_404_NOT_FOUND, detail="Tournament not found"
         ) from exc
     dashboard_slots: list[DashboardSlot] = []
+    now = datetime.now(UTC)
     for slot in slots:
         assert slot.id is not None
         dashboard_slots.append(
             DashboardSlot(
                 id=slot.id,
-                status=slot.status,
+                description=slot.description,
+                status=slot_status(slot, now),
                 opens_at=slot.opens_at,
                 closes_at=slot.closes_at,
                 submissions=_summaries(slot_submissions(db, slot)),

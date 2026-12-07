@@ -1,21 +1,26 @@
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import AwareDatetime, BaseModel, ConfigDict
+from pydantic import AwareDatetime, BaseModel, ConfigDict, StringConstraints
 
 from app.api.deps import DbSession, get_current_session, require_roles
-from app.models import Role
+from app.models import Role, RoundSlot
 from app.models.enums import RoundSlotStatus
-from app.services.review import finalize_closed_slot
 from app.services.slots import (
+    RoundSlotClosedError,
     RoundSlotNotFoundError,
+    RoundSlotNotOpenError,
+    RoundSlotOpenedError,
     RoundSlotTeamError,
     RoundSlotWindowError,
+    delete_slot,
     get_slot,
     list_admitted_teams,
     list_slots,
     open_slot,
+    slot_status,
     update_slot,
 )
 from app.services.tournaments import TournamentNotFoundError, get_tournament
@@ -25,24 +30,31 @@ router = APIRouter(tags=["round slots"])
 _require_official = Depends(require_roles(Role.TECHNICAL_OFFICIAL))
 _require_session = Depends(get_current_session)
 
+# One line on what a slot is for. Officials and teams both see it.
+Description = Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)]
+
 
 class SlotOpen(BaseModel):
+    description: Description | None = None
     opens_at: AwareDatetime | None = None
     closes_at: AwareDatetime | None = None
     team_ids: list[uuid.UUID] | None = None
 
 
 class SlotUpdate(BaseModel):
-    status: RoundSlotStatus | None = None
+    # "closed" closes the slot now. A new closes_at extends an open slot or
+    # reopens a closed one. A description replaces the current one; an empty
+    # one (or null) removes it, and leaving it out keeps it.
+    description: Description | None = None
+    status: Literal[RoundSlotStatus.CLOSED] | None = None
     closes_at: AwareDatetime | None = None
     team_ids: list[uuid.UUID] | None = None
 
 
 class SlotResponse(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
     id: uuid.UUID
     tournament_id: uuid.UUID
+    description: str | None
     status: RoundSlotStatus
     opens_at: datetime
     closes_at: datetime | None
@@ -62,6 +74,13 @@ class SlotTeamsResponse(BaseModel):
     # in its tournament.
     admits_all: bool
     teams: list[SlotTeamMember]
+
+
+def _slot_response(slot: RoundSlot) -> SlotResponse:
+    """A slot with its status worked out from its cut-off."""
+    return SlotResponse.model_validate(
+        {**slot.model_dump(), "status": slot_status(slot, datetime.now(UTC))}
+    )
 
 
 def _slot_not_found() -> HTTPException:
@@ -98,13 +117,14 @@ def open_round_slot(
         slot = open_slot(
             db,
             tournament_id=tournament_id,
+            description=body.description,
             opens_at=body.opens_at,
             closes_at=body.closes_at,
             team_ids=body.team_ids,
         )
     except (RoundSlotWindowError, RoundSlotTeamError) as exc:
         raise _unprocessable(str(exc)) from exc
-    return SlotResponse.model_validate(slot)
+    return _slot_response(slot)
 
 
 @router.get("/tournaments/{tournament_id}/slots", dependencies=[_require_session])
@@ -113,7 +133,7 @@ def list_round_slots(tournament_id: uuid.UUID, db: DbSession) -> list[SlotRespon
         get_tournament(db, tournament_id)
     except TournamentNotFoundError as exc:
         raise _tournament_not_found() from exc
-    return [SlotResponse.model_validate(slot) for slot in list_slots(db, tournament_id)]
+    return [_slot_response(slot) for slot in list_slots(db, tournament_id)]
 
 
 @router.get("/slots/{slot_id}", dependencies=[_require_session])
@@ -122,7 +142,7 @@ def read_round_slot(slot_id: uuid.UUID, db: DbSession) -> SlotResponse:
         slot = get_slot(db, slot_id)
     except RoundSlotNotFoundError as exc:
         raise _slot_not_found() from exc
-    return SlotResponse.model_validate(slot)
+    return _slot_response(slot)
 
 
 @router.get("/slots/{slot_id}/teams", dependencies=[_require_session])
@@ -141,20 +161,52 @@ def list_round_slot_teams(slot_id: uuid.UUID, db: DbSession) -> SlotTeamsRespons
 def update_round_slot(
     slot_id: uuid.UUID, body: SlotUpdate, db: DbSession
 ) -> SlotResponse:
-    if body.status is None and body.closes_at is None and body.team_ids is None:
-        raise _unprocessable("Provide a status change, a new cut-off, or teams.")
+    if body.status is not None and body.closes_at is not None:
+        raise _unprocessable("Close the slot or set a new cut-off, not both.")
+    if not body.model_fields_set:
+        raise _unprocessable(
+            "Close the slot, set a new cut-off, choose teams, "
+            "or change the description."
+        )
+    if body.status is not None and body.closes_at is not None:
+        raise _unprocessable("Close the slot or set a new cut-off, not both.")
     try:
         slot = update_slot(
             db,
             slot_id,
-            status=body.status,
+            close=body.status is not None,
             closes_at=body.closes_at,
             team_ids=body.team_ids,
+            # Sent but empty clears it; left out keeps it.
+            description=(
+                (body.description or "")
+                if "description" in body.model_fields_set
+                else None
+            ),
         )
     except RoundSlotNotFoundError as exc:
         raise _slot_not_found() from exc
+    except (RoundSlotNotOpenError, RoundSlotClosedError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail=str(exc)
+        ) from exc
     except (RoundSlotWindowError, RoundSlotTeamError) as exc:
         raise _unprocessable(str(exc)) from exc
-    if body.status is RoundSlotStatus.CLOSED:
-        finalize_closed_slot(db, slot)
-    return SlotResponse.model_validate(slot)
+    return _slot_response(slot)
+
+
+@router.delete(
+    "/slots/{slot_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[_require_official],
+)
+def delete_round_slot(slot_id: uuid.UUID, db: DbSession) -> None:
+    """Delete a slot that has not opened yet."""
+    try:
+        delete_slot(db, slot_id)
+    except RoundSlotNotFoundError as exc:
+        raise _slot_not_found() from exc
+    except RoundSlotOpenedError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail=str(exc)
+        ) from exc

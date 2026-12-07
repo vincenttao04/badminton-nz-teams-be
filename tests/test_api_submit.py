@@ -2,6 +2,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlmodel import Session, select
 
@@ -10,13 +11,13 @@ from app.models import (
     Association,
     Player,
     RoundSlot,
-    RoundSlotStatus,
     SlotTeam,
     Team,
     TieLineup,
     Tournament,
 )
 from app.models.enums import Event
+from app.services import lineups as lineup_service
 from app.services.approved_lists import (
     ApprovedListEntryInput,
     PlayerInput,
@@ -85,13 +86,11 @@ def _seed_list(db_session: Session, team_id: uuid.UUID) -> None:
 def _open_slot(
     db_session: Session,
     tournament_id: uuid.UUID,
-    status: RoundSlotStatus = RoundSlotStatus.OPEN,
     opens_at: datetime | None = None,
     closes_at: datetime | None = None,
 ) -> uuid.UUID:
     slot = RoundSlot(
         tournament_id=tournament_id,
-        status=status,
         opens_at=opens_at or datetime.now(UTC),
         closes_at=closes_at,
     )
@@ -217,7 +216,13 @@ def test_resubmit_supersedes_the_previous_version(
     _login_team(client, team)
     entries = _valid_entries(client)
     _submit(client, slot_id, entries)
-    second = _submit(client, slot_id, entries)
+    # Swap the singles: a real change (it breaks the list order, so it is flagged).
+    changed = [
+        {**entries[0], "player_id": entries[1]["player_id"]},
+        {**entries[1], "player_id": entries[0]["player_id"]},
+        entries[2],
+    ]
+    second = _submit(client, slot_id, changed)
     assert second.status_code == 201
     assert second.json()["version"] == 2
 
@@ -229,36 +234,69 @@ def test_resubmit_supersedes_the_previous_version(
     ).all()
     by_version = {row.version: row.status.value for row in rows}
     assert by_version[1] == "superseded"
-    assert by_version[2] == "submitted"
+    assert by_version[2] == "flagged"
+
+
+def test_an_unchanged_resubmit_keeps_the_current_version(
+    client: TestClient, db_session: Session
+) -> None:
+    team = _make_team(db_session)
+    assert team.id is not None
+    _seed_list(db_session, team.id)
+    slot_id = _open_slot(db_session, team.tournament_id)
+    _login_team(client, team)
+    entries = _valid_entries(client)
+    first = _submit(client, slot_id, entries)
+    # The same matches in a different order, with the pair listed the other way.
+    pair = entries[2]
+    same = [
+        {**pair, "player_id": pair["partner_id"], "partner_id": pair["player_id"]},
+        entries[1],
+        entries[0],
+    ]
+    again = _submit(client, slot_id, same)
+    assert again.status_code == 200
+    assert again.json()["id"] == first.json()["id"]
+    assert again.json()["version"] == 1
+
+    rows = db_session.exec(
+        select(TieLineup).where(TieLineup.round_slot_id == slot_id)
+    ).all()
+    assert len(rows) == 1
+
+
+def test_a_submit_that_loses_a_race_retries_against_the_winner(
+    client: TestClient, db_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    team = _make_team(db_session)
+    assert team.id is not None
+    _seed_list(db_session, team.id)
+    slot_id = _open_slot(db_session, team.tournament_id)
+    _login_team(client, team)
+    entries = _valid_entries(client)
+    _submit(client, slot_id, entries)
+
+    # The first save reuses version 1, as if another submit had just saved it.
+    real = lineup_service._next_version
+    calls: list[int] = []
+
+    def clashing(existing: Any) -> int:
+        calls.append(1)
+        return 1 if len(calls) == 1 else real(existing)
+
+    monkeypatch.setattr(lineup_service, "_next_version", clashing)
+    changed = [
+        {**entries[0], "player_id": entries[1]["player_id"]},
+        {**entries[1], "player_id": entries[0]["player_id"]},
+        entries[2],
+    ]
+    response = _submit(client, slot_id, changed)
+    assert response.status_code == 201
+    assert response.json()["version"] == 2
+    assert len(calls) == 2
 
 
 def test_submit_to_a_closed_slot_is_409(
-    client: TestClient, db_session: Session
-) -> None:
-    team = _make_team(db_session)
-    assert team.id is not None
-    _seed_list(db_session, team.id)
-    slot_id = _open_slot(db_session, team.tournament_id, RoundSlotStatus.CLOSED)
-    _login_team(client, team)
-    response = _submit(client, slot_id, _valid_entries(client))
-    assert response.status_code == 409
-
-
-def test_submit_before_the_slot_opens_is_409(
-    client: TestClient, db_session: Session
-) -> None:
-    team = _make_team(db_session)
-    assert team.id is not None
-    _seed_list(db_session, team.id)
-    opens_at = datetime.now(UTC) + timedelta(hours=1)
-    slot_id = _open_slot(db_session, team.tournament_id, opens_at=opens_at)
-    _login_team(client, team)
-    response = _submit(client, slot_id, _valid_entries(client))
-    assert response.status_code == 409
-    assert response.json()["detail"] == "The round slot is not open yet."
-
-
-def test_submit_after_the_cut_off_is_409(
     client: TestClient, db_session: Session
 ) -> None:
     team = _make_team(db_session)
@@ -274,7 +312,21 @@ def test_submit_after_the_cut_off_is_409(
     _login_team(client, team)
     response = _submit(client, slot_id, _valid_entries(client))
     assert response.status_code == 409
-    assert response.json()["detail"] == "The cut-off for this round slot has passed."
+    assert response.json()["detail"] == "The round slot is closed."
+
+
+def test_submit_before_the_slot_opens_is_409(
+    client: TestClient, db_session: Session
+) -> None:
+    team = _make_team(db_session)
+    assert team.id is not None
+    _seed_list(db_session, team.id)
+    opens_at = datetime.now(UTC) + timedelta(hours=1)
+    slot_id = _open_slot(db_session, team.tournament_id, opens_at=opens_at)
+    _login_team(client, team)
+    response = _submit(client, slot_id, _valid_entries(client))
+    assert response.status_code == 409
+    assert response.json()["detail"] == "The round slot is not open yet."
 
 
 def test_submit_when_not_admitted_is_403(

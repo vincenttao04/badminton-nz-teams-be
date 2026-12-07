@@ -13,7 +13,6 @@ from app.models import (
     Role,
     RoleAssignment,
     RoundSlot,
-    RoundSlotStatus,
     Team,
     TieLineup,
     Tournament,
@@ -116,16 +115,8 @@ def _seed_list(db_session: Session, team_id: uuid.UUID) -> dict[str, uuid.UUID]:
     return players
 
 
-def _slot(
-    db_session: Session,
-    tournament_id: uuid.UUID,
-    status: RoundSlotStatus = RoundSlotStatus.OPEN,
-) -> uuid.UUID:
-    slot = RoundSlot(
-        tournament_id=tournament_id,
-        status=status,
-        opens_at=datetime.now(UTC),
-    )
+def _slot(db_session: Session, tournament_id: uuid.UUID) -> uuid.UUID:
+    slot = RoundSlot(tournament_id=tournament_id, opens_at=datetime.now(UTC))
     db_session.add(slot)
     db_session.commit()
     assert slot.id is not None
@@ -295,39 +286,3 @@ def test_review_requires_the_official_role(
     _login_plain(client, db_session)
     response = client.get(f"/v1/lineups/{uuid.uuid4()}")
     assert response.status_code == 403
-
-
-def test_closing_a_slot_finalizes_the_latest_lineup(
-    client: TestClient, db_session: Session
-) -> None:
-    _login_official(client, db_session)
-    team = _make_team(db_session)
-    assert team.id is not None
-    players = _seed_list(db_session, team.id)
-    slot_id = _slot(db_session, team.tournament_id)
-    # Stored as flagged, but the entries are actually valid.
-    lineup_id = _lineup(
-        db_session, slot_id, team.id, players, status=LineupStatus.FLAGGED
-    )
-
-    close = client.patch(f"/v1/slots/{slot_id}", json={"status": "closed"})
-    assert close.status_code == 200
-    detail = client.get(f"/v1/lineups/{lineup_id}")
-    assert detail.json()["status"] == "submitted"
-
-
-def test_closing_a_slot_preserves_an_approved_lineup(
-    client: TestClient, db_session: Session
-) -> None:
-    _login_official(client, db_session)
-    team = _make_team(db_session)
-    assert team.id is not None
-    players = _seed_list(db_session, team.id)
-    slot_id = _slot(db_session, team.tournament_id)
-    lineup_id = _lineup(
-        db_session, slot_id, team.id, players, status=LineupStatus.APPROVED
-    )
-
-    client.patch(f"/v1/slots/{slot_id}", json={"status": "closed"})
-    detail = client.get(f"/v1/lineups/{lineup_id}")
-    assert detail.json()["status"] == "approved"

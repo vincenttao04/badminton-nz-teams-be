@@ -12,7 +12,6 @@ from app.models import (
     Role,
     RoleAssignment,
     RoundSlot,
-    RoundSlotStatus,
     SlotTeam,
     Team,
     TieLineup,
@@ -86,7 +85,6 @@ def _make_team(db_session: Session, tournament_id: uuid.UUID, name: str) -> uuid
 def _open_slot(db_session: Session, tournament_id: uuid.UUID) -> uuid.UUID:
     slot = RoundSlot(
         tournament_id=tournament_id,
-        status=RoundSlotStatus.OPEN,
         opens_at=datetime.now(UTC),
     )
     db_session.add(slot)
@@ -146,13 +144,13 @@ def test_slot_submissions_shows_submitted_and_outstanding(
     assert outstanding["lineup_id"] is None
 
 
-def test_slot_submissions_respects_the_allowlist(
+def test_slot_submissions_marks_the_teams_a_slot_does_not_admit(
     client: TestClient, db_session: Session
 ) -> None:
     _login_official(client, db_session)
     tournament_id = _make_tournament(db_session)
     team_a = _make_team(db_session, tournament_id, "Alpha")
-    _make_team(db_session, tournament_id, "Bravo")
+    team_b = _make_team(db_session, tournament_id, "Bravo")
     slot_id = _open_slot(db_session, tournament_id)
     db_session.add(SlotTeam(round_slot_id=slot_id, team_id=team_a))
     db_session.commit()
@@ -160,8 +158,28 @@ def test_slot_submissions_respects_the_allowlist(
     response = client.get(f"/v1/slots/{slot_id}/submissions")
     assert response.status_code == 200
     submissions = response.json()["submissions"]
-    assert len(submissions) == 1
-    assert submissions[0]["team_id"] == str(team_a)
+    assert _find(submissions, team_a)["admitted"] is True
+    assert _find(submissions, team_b)["admitted"] is False
+
+
+def test_a_team_taken_off_a_slot_keeps_its_lineup(
+    client: TestClient, db_session: Session
+) -> None:
+    _login_official(client, db_session)
+    tournament_id = _make_tournament(db_session)
+    team_a = _make_team(db_session, tournament_id, "Alpha")
+    team_b = _make_team(db_session, tournament_id, "Bravo")
+    slot_id = _open_slot(db_session, tournament_id)
+    _submit(db_session, slot_id, team_a)
+    # Narrow the slot to Bravo after Alpha has submitted.
+    db_session.add(SlotTeam(round_slot_id=slot_id, team_id=team_b))
+    db_session.commit()
+
+    response = client.get(f"/v1/slots/{slot_id}/submissions")
+    alpha = _find(response.json()["submissions"], team_a)
+    assert alpha["admitted"] is False
+    assert alpha["submitted"] is True
+    assert alpha["lineup_status"] == "submitted"
 
 
 def test_dashboard_lists_slots_with_submissions(

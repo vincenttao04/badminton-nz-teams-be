@@ -11,7 +11,6 @@ from app.models import (
     Role,
     RoleAssignment,
     RoundSlot,
-    RoundSlotStatus,
     SlotTeam,
     Team,
     Tournament,
@@ -307,12 +306,10 @@ def _slot(
     tournament_id: uuid.UUID,
     opens_at: datetime,
     closes_at: datetime | None = None,
-    status: RoundSlotStatus = RoundSlotStatus.OPEN,
     admit: Team | None = None,
 ) -> uuid.UUID:
     slot = RoundSlot(
         tournament_id=tournament_id,
-        status=status,
         opens_at=opens_at,
         closes_at=closes_at,
     )
@@ -326,10 +323,17 @@ def _slot(
     return slot.id
 
 
-def _submit(client: TestClient, slot_id: uuid.UUID) -> None:
+def _submit(
+    client: TestClient,
+    slot_id: uuid.UUID,
+    entries: list[dict[str, object]] | None = None,
+) -> None:
     response = client.post(
         "/v1/lineup/submit",
-        json={"round_slot_id": str(slot_id), "entries": _valid_entries(_units(client))},
+        json={
+            "round_slot_id": str(slot_id),
+            "entries": entries or _valid_entries(_units(client)),
+        },
     )
     assert response.status_code == 201, response.text
 
@@ -342,7 +346,7 @@ def test_slots_list_only_slots_open_to_the_team_now(
     now = datetime.now(UTC)
     hour = timedelta(hours=1)
     tournament_id = team.tournament_id
-    _slot(db_session, tournament_id, now - 5 * hour, status=RoundSlotStatus.CLOSED)
+    _slot(db_session, tournament_id, now - 5 * hour, closes_at=now - 4 * hour)
     _slot(db_session, tournament_id, now - 4 * hour, closes_at=now - 3 * hour)
     _slot(db_session, tournament_id, now - 2 * hour, admit=other)
     open_now = _slot(db_session, tournament_id, now - hour, closes_at=now + hour)
@@ -353,8 +357,8 @@ def test_slots_list_only_slots_open_to_the_team_now(
     assert response.status_code == 200
     body = response.json()
     assert body["tournament_name"] == "Nationals"
-    # Closed, past its cut-off, for another team, and not open yet are all left
-    # out; the one shown keeps the official's numbering.
+    # Closed, for another team, and not open yet are all left out; the one
+    # shown keeps the official's numbering.
     assert [(s["id"], s["number"]) for s in body["slots"]] == [(str(open_now), 4)]
 
 
@@ -368,10 +372,26 @@ def test_slots_carry_the_latest_lineup(client: TestClient, db_session: Session) 
     assert client.get("/v1/lineup/slots").json()["slots"][0]["lineup"] is None
 
     _submit(client, slot_id)
-    _submit(client, slot_id)
+    units = _units(client)
+    changed = _valid_entries(units)
+    changed[1]["player_id"] = _player_id(units, "mens_singles", 3)  # Cat for Bea
+    _submit(client, slot_id, changed)
     lineup = client.get("/v1/lineup/slots").json()["slots"][0]["lineup"]
     assert lineup["version"] == 2
     assert lineup["status"] == "submitted"
+
+
+def test_slots_carry_the_description(client: TestClient, db_session: Session) -> None:
+    team = _make_team(db_session)
+    opened = datetime.now(UTC) - timedelta(hours=1)
+    slot = db_session.get(RoundSlot, _slot(db_session, team.tournament_id, opened))
+    assert slot is not None
+    slot.description = "Semi-finals"
+    db_session.add(slot)
+    db_session.commit()
+    _login_team(client, team)
+    slots = client.get("/v1/lineup/slots").json()["slots"]
+    assert slots[0]["description"] == "Semi-finals"
 
 
 def test_slots_require_a_team_session(client: TestClient) -> None:

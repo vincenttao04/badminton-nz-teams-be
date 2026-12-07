@@ -112,17 +112,16 @@ flowchart TD
     A["Official opens a round slot"]:::manual --> B["Team builds Tie Lineup from the Approved Team List"]:::manual
     B --> C["System live-checks against the Approved Team List and rules"]:::auto
     C --> D["Team Manager submits the lineup"]:::manual
-    D -->|"resubmit until close"| B
-    D --> E["Official closes the slot at the cut-off"]:::manual
-    E --> F["System runs the final check on each team's latest lineup"]:::auto
-    F --> G["Official reviews each lineup, pass or flags"]:::manual
-    G --> H["Official copies approved lineups into Tournament Software"]:::manual
+    D -->|"resubmit until the cut-off"| B
+    D --> E["Slot closes at its cut-off, or when the official closes it early"]:::auto
+    E --> F["Official reviews each team's latest lineup and its check"]:::manual
+    F --> G["Official copies the lineups into Tournament Software"]:::manual
 
     classDef auto fill:#d7f0d7,stroke:#2e7d32,color:#000
     classDef manual fill:#dbe9fb,stroke:#1565c0,color:#000
 ```
 
-Officials can extend a slot's cut-off or reopen it for specific teams when a Tie runs late; these exception paths are not shown in the main flow.
+Officials can extend a slot's cut-off, reopen it for chosen teams with a new cut-off when a Tie runs late, or delete a slot that has not opened; these exception paths are not shown in the main flow.
 
 ### Phase A: Ranked Team List (later release)
 
@@ -151,7 +150,7 @@ flowchart TD
 ## Major Technical Decisions
 
 - **No matchup stored.** The system never records which Team plays which. Each lineup is checked against its own Team's Approved Team List, which keeps the system complementary to Tournament Software. There is no Tie entity and no Tie Sheet.
-- **Round slot as the submission window.** Submissions are gated by a slot an official opens and closes, with an official-set cut-off they can extend or reopen for specific teams, rather than fixed deadlines, because the draw is not known far ahead and Ties can overrun.
+- **Round slot as the submission window.** Submissions are gated by a slot an official opens, rather than fixed deadlines, because the draw is not known far ahead and Ties can overrun. The slot closes automatically at its cut-off; closing early sets the cut-off to now, so the cut-off alone decides whether a slot is open. The official can extend the cut-off, or reopen the slot for chosen teams with a new one.
 - **Access details for team login.** Teams authenticate with access details scoped to their own team and submissions; officials and associations use accounts.
 - **Phased delivery, Phase B first.** Teams, access details, and Approved Team Lists are seeded for the first release; Phase A later produces the same data against the same model, so nothing in the Phase B flow changes when Phase A arrives.
 - **Shared Rules Engine.** One pure rules engine powers both live and official validation, so users see the same rules while building as at the official check. The rules it enforces are listed as testable statements in [rules.md](rules.md).
@@ -225,7 +224,7 @@ erDiagram
     RoundSlot {
         int id PK
         int tournament_id FK
-        string status
+        string description
         datetime opens_at
         datetime closes_at
     }
@@ -294,7 +293,7 @@ erDiagram
 
 The attribute types above are indicative; the concrete types (including whether identifiers are integer or UUID) are decided in the SQLModel models and the migration.
 
-- **No matchup is stored.** There is no Tie entity: the Round Slot is the submission window, and a Tie Lineup belongs to a Round Slot and a Team. A Round Slot can be limited to specific teams through SlotTeam, which backs the selective-gating stories (US-41, US-42) and ships with the Phase A release; the Must-Have Phase B base opens a slot to all playing teams.
+- **No matchup is stored.** There is no Tie entity: the Round Slot is the submission window, and a Tie Lineup belongs to a Round Slot and a Team. A Round Slot can be limited to specific teams through SlotTeam, which backs the selective-gating stories (US-41, US-42); a slot with no SlotTeam rows admits every team.
 - **A list or lineup's ordered contents are rows.** ListEntry and LineupEntry hold the players and pairs at each event and position; a `partner_id` marks a Doubles or Mixed pair (null for Singles). `justification` on ListEntry records a Doubles or Mixed deviation (Phase A).
 - **An event is one of five disciplines:** Men's Singles, Women's Singles, Men's Doubles, Women's Doubles, and Mixed Doubles. `Tournament.tie_format` is structured (a count of Matches per event, in any combination) rather than a plain string, and a Tie Lineup fills one entry per (event, position) slot the format defines.
 - **Team composition is Phase A.** `Player.sex`, the optional `Tournament.min_male`, `max_male`, `min_female` and `max_female` limits, and the per-event `PlayerPoints.event` support the roster rules built in Phase A (a player is listed only in events for their sex, a Mixed pair is one male and one female, and the roster respects the tournament's male and female limits; see [rules.md](rules.md)). Phase B inherits correct entries from the Approved Team List and does not check sex.
@@ -309,19 +308,21 @@ The attribute types above are indicative; the concrete types (including whether 
 ## API Design
 
 - REST over HTTPS using FastAPI, served under a `/v1` prefix.
-- A draft is autosaved, live checks do not persist changes, and submission creates an immutable version and performs the official validation.
+- Live checks do not persist changes; submission creates an immutable version and runs the check. Draft autosave comes later.
 - In Phase B, a lineup can be submitted only while its round slot is open; a closed slot rejects further submissions.
 
 ### Endpoints
 
 #### Authentication
 
-| Method | Endpoint           | Purpose                                  |
-| ------ | ------------------ | ---------------------------------------- |
-| POST   | `/v1/auth/login`   | Sign in (account or team access details) |
-| POST   | `/v1/auth/logout`  | Sign out                                 |
-| POST   | `/v1/auth/recover` | Request account recovery                 |
-| POST   | `/v1/auth/reset`   | Reset account password                   |
+| Method | Endpoint              | Purpose                          |
+| ------ | --------------------- | -------------------------------- |
+| POST   | `/v1/auth/login`      | Sign in with an account          |
+| POST   | `/v1/auth/team-login` | Sign in with team access details |
+| GET    | `/v1/auth/me`         | The signed-in user or team       |
+| POST   | `/v1/auth/logout`     | Sign out                         |
+| POST   | `/v1/auth/recover`    | Request account recovery (later) |
+| POST   | `/v1/auth/reset`      | Reset account password (later)   |
 
 #### Tournament and Setup
 
@@ -342,18 +343,23 @@ The attribute types above are indicative; the concrete types (including whether 
 
 #### Phase B: Round Slots and Tie Lineup
 
-| Method    | Endpoint                           | Purpose                                 |
-| --------- | ---------------------------------- | --------------------------------------- |
-| GET, POST | `/v1/tournaments/{id}/slots`       | List and open round slots               |
-| PATCH     | `/v1/slots/{id}`                   | Close, reopen, or extend a slot         |
-| GET       | `/v1/lineup/slots`                 | Slots a team can submit to              |
-| GET       | `/v1/lineup/slots/{id}`            | A team's current lineup in a slot       |
-| PUT       | `/v1/slots/{id}/teams`             | Set which teams may submit              |
-| GET, PUT  | `/v1/tie-lineups/{id}/draft`       | Retrieve and update draft               |
-| POST      | `/v1/tie-lineups/{id}/check`       | Run live validation                     |
-| POST      | `/v1/tie-lineups/{id}/submit`      | Submit and run official validation      |
-| POST      | `/v1/tie-lineups/{id}/approve`     | Approve lineup                          |
-| POST      | `/v1/tie-lineups/{id}/mark-copied` | Mark as copied into Tournament Software |
+| Method    | Endpoint                     | Purpose                                                          |
+| --------- | ---------------------------- | ---------------------------------------------------------------- |
+| GET, POST | `/v1/tournaments/{id}/slots` | List and open round slots                                        |
+| GET       | `/v1/slots/{id}`             | View a slot                                                      |
+| PATCH     | `/v1/slots/{id}`             | Close, reopen, extend, set teams, or edit the description        |
+| DELETE    | `/v1/slots/{id}`             | Delete a slot that has not opened                                |
+| GET       | `/v1/slots/{id}/teams`       | Teams a slot admits                                              |
+| GET       | `/v1/slots/{id}/submissions` | Every team's latest lineup in a slot                             |
+| GET       | `/v1/lineup/context`         | Tie Format and the team's Approved Team List                     |
+| POST      | `/v1/lineup/check`           | Run live validation                                              |
+| POST      | `/v1/lineup/submit`          | Submit and run validation                                        |
+| GET       | `/v1/lineup/slots`           | Slots a team can submit to                                       |
+| GET       | `/v1/lineup/slots/{id}`      | A team's current lineup in a slot                                |
+| GET       | `/v1/lineups/{id}`           | A lineup with its check                                          |
+| POST      | `/v1/lineups/{id}/approve`   | Approve lineup (not used by the UI yet)                          |
+| POST      | `/v1/lineups/{id}/flag`      | Flag lineup (not used by the UI yet)                             |
+| POST      | `/v1/lineups/{id}/copied`    | Mark as copied into Tournament Software (not used by the UI yet) |
 
 #### Phase A: Ranked Team List
 
@@ -376,10 +382,10 @@ The attribute types above are indicative; the concrete types (including whether 
 
 #### Other
 
-| Method | Endpoint                      | Purpose                  |
-| ------ | ----------------------------- | ------------------------ |
-| GET    | `/v1/tournaments/{id}/audit`  | Retrieve audit history   |
-| WS     | `/v1/tournaments/{id}/stream` | Real-time status updates |
+| Method | Endpoint                      | Purpose                                                         |
+| ------ | ----------------------------- | --------------------------------------------------------------- |
+| GET    | `/v1/tournaments/{id}/audit`  | Retrieve audit history                                          |
+| WS     | `/v1/tournaments/{id}/stream` | Real-time status updates (later; officials' pages poll for now) |
 
 ### Request and Response Models
 
@@ -418,7 +424,8 @@ Failing check (a Phase B example):
 - The API uses a consistent error response format and standard HTTP status codes.
 - Domain validation failures are returned as structured validation results rather than API errors.
 - Submission conflicts and submissions to a closed slot return `409 Conflict`.
-- Submissions carry an idempotency key, so a retry after an unclear result returns the original outcome rather than creating a second version.
+- Submissions will carry an idempotency key, so a retry after an unclear result returns the original outcome rather than creating a second version. For now, an unchanged resubmission returns the current version with `200` (R-32).
+- Closing a slot that has not opened, deleting one that has, or changing a closed slot other than by reopening it returns `409 Conflict`.
 
 ## Frontend Architecture
 
@@ -426,16 +433,16 @@ Failing check (a Phase B example):
 
 The application uses the Next.js App Router with role-protected routes.
 
-| Area                         | Route                                              |
-| ---------------------------- | -------------------------------------------------- |
-| Authentication               | `/login`, `/recover`, `/reset`                     |
-| Tournament, Dashboard        | `/tournaments`, `/tournaments/[id]`                |
-| Round Slots (Phase B)        | `/tournaments/[id]/slots`                          |
-| Tie Lineup (Phase B)         | `/tournaments/[id]/slots/[slotId]/lineup/[teamId]` |
-| Review and Handoff (Phase B) | `/tournaments/[id]/slots/[slotId]`                 |
-| Ranked Team List (Phase A)   | `/tournaments/[id]/lists/[teamId]`                 |
-| Review and Protest (Phase A) | `/tournaments/[id]/lists`                          |
-| Administration               | `/admin`                                           |
+| Area                             | Route                                                                              |
+| -------------------------------- | ---------------------------------------------------------------------------------- |
+| Authentication                   | `/login`, `/team/login`, `/team/login/[tournamentId]` (`/recover`, `/reset` later) |
+| Tournament, Dashboard            | `/tournaments`, `/tournaments/[id]`                                                |
+| Round Slot (Phase B)             | `/tournaments/[id]/slots/[slotId]`                                                 |
+| Lineup review (Phase B)          | `/lineups/[lineupId]`                                                              |
+| Team slots and builder (Phase B) | `/team`, `/team/slots/[slotId]/lineup`                                             |
+| Ranked Team List (Phase A)       | `/tournaments/[id]/lists/[teamId]`                                                 |
+| Review and Protest (Phase A)     | `/tournaments/[id]/lists`                                                          |
+| Administration                   | `/admin`                                                                           |
 
 ### Component Structure
 
@@ -443,9 +450,9 @@ The frontend is organised into feature modules: Tournaments, Round Slots, Tie Li
 
 ### State Management
 
-- **Server state:** TanStack Query for API data, caching, and refetching.
+- **Server state:** TanStack Query for API data, caching, and refetching. Officials' pages refetch every 30 seconds while a slot is open and as a cut-off passes, and stop once every slot is closed.
 - **Local state:** React state for builder interactions.
-- **Draft persistence:** drafts autosave to the backend and are mirrored locally to reduce data loss during connection interruptions.
+- **Draft persistence (later):** drafts autosave to the backend and are mirrored locally to reduce data loss during connection interruptions.
 - **Authentication state:** derived from the server-side session cookie.
 
 ### API Integration
@@ -553,7 +560,7 @@ flowchart LR
 | Milestone                              | Deliverable                                                                                                                                                                                                                          |
 | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | M1: Foundation                         | Repositories, local database, CI, schema and migrations, the Phase B rules engine, tournament setup, sign-in with access details, and the first-release seed of teams, access details, and Approved Team Lists.                      |
-| M2: Phase B end-to-end                 | Round slots (open, close, reopen, extend, and selective teams), Tie Lineup building, live and final checks, submission, and the official review and copy into Tournament Software, plus the shared builder and usability foundation. |
+| M2: Phase B end-to-end                 | Round slots (open, close, reopen, extend, and selective teams), Tie Lineup building, live checks, submission, and the official review and copy into Tournament Software, plus the shared builder and usability foundation. |
 | M3: Hardening                          | Security, testing, monitoring, reliability, backups, and staging testing.                                                                                                                                                            |
 | M4: First-release launch               | Production deployment, final user acceptance testing, and the manual fallback. This launches the Phase B first release.                                                                                                              |
 | M5: Phase A end-to-end (later release) | Player Points, Ranked Team List building, live checks, submission, release, protest, and approval, replacing the seed. Reuses the hardening and deployment pipeline from M3 and M4.                                                  |

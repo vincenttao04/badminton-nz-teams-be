@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, Response, status
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.api.deps import CurrentTeam, DbSession
@@ -85,6 +85,7 @@ class TeamLineupSummary(BaseModel):
 
 class TeamSlotResponse(BaseModel):
     id: uuid.UUID
+    description: str | None
     # Opening order among all the tournament's slots, as officials number them.
     number: int
     opens_at: datetime
@@ -163,14 +164,23 @@ def check_lineup(
         raise _no_approved_list() from exc
 
 
-@router.post("/submit", status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/submit",
+    status_code=status.HTTP_201_CREATED,
+    responses={
+        status.HTTP_200_OK: {
+            "model": LineupSubmitResponse,
+            "description": "Unchanged: the current version, with no new one",
+        }
+    },
+)
 def submit_lineup_endpoint(
-    body: LineupSubmitRequest, team: CurrentTeam, db: DbSession
+    body: LineupSubmitRequest, team: CurrentTeam, db: DbSession, response: Response
 ) -> LineupSubmitResponse:
+    """Record a new version of the team's lineup in a slot (201). A lineup with
+    the same matches as the current one creates no version (200)."""
     try:
-        submission, result = submit_lineup(
-            db, team, body.round_slot_id, _to_lineup(body.entries)
-        )
+        outcome = submit_lineup(db, team, body.round_slot_id, _to_lineup(body.entries))
     except RoundSlotNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Round slot not found"
@@ -190,6 +200,9 @@ def submit_lineup_endpoint(
         ) from exc
     except NoApprovedListError as exc:
         raise _no_approved_list() from exc
+    if not outcome.created:
+        response.status_code = status.HTTP_200_OK
+    submission = outcome.lineup
     assert submission.id is not None
     assert submission.created_at is not None
     return LineupSubmitResponse(
@@ -199,7 +212,7 @@ def submit_lineup_endpoint(
         version=submission.version,
         status=submission.status,
         submitted_at=submission.created_at,
-        result=result,
+        result=outcome.result,
     )
 
 
@@ -225,6 +238,7 @@ def read_team_slots(team: CurrentTeam, db: DbSession) -> TeamSlotsResponse:
         slots.append(
             TeamSlotResponse(
                 id=item.slot.id,
+                description=item.slot.description,
                 number=item.number,
                 opens_at=item.slot.opens_at,
                 closes_at=item.slot.closes_at,

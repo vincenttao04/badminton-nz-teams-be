@@ -43,7 +43,7 @@ Security is not a later milestone; write it in from the first endpoint.
 Tests are the safety net that lets later changes be made confidently. Write them with the feature, not afterwards.
 
 - **The rules engine has comprehensive unit tests:** at least one per rule in [rules.md](rules.md) (by ID), plus the edge cases, covering both `block` and `flag` outcomes.
-- **The submission, versioning, and authorisation paths carry integration tests:** a closed slot rejects a submission, a resubmission supersedes the previous version, an idempotent retry returns the original outcome, and a role cannot act outside its scope.
+- **The submission, versioning, and authorisation paths carry integration tests:** a closed slot rejects a submission, a resubmission supersedes the previous version, an unchanged resubmission returns the current version, and a role cannot act outside its scope.
 - A change to a rule or a submission path is not done until its test is updated or added.
 
 ## Adding to the system
