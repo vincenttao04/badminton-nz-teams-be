@@ -33,9 +33,10 @@ class LineupActionError(Exception):
 
 @dataclass(frozen=True)
 class TeamSubmission:
-    """An admitted team and its latest submission, or none if outstanding."""
+    """Team in a slot: whether the slot admits it, and its latest submission, if any."""
 
     team: Team
+    admitted: bool
     lineup: TieLineup | None
 
 
@@ -71,21 +72,6 @@ def latest_lineup(
     return db.exec(statement).first()
 
 
-def _effective_teams(db: Session, slot: RoundSlot) -> list[Team]:
-    """The teams a slot admits: its allowlist, or every team in the tournament
-    when the slot admits all."""
-    assert slot.id is not None
-    admitted = list_admitted_teams(db, slot.id)
-    if admitted:
-        return admitted
-    statement = (
-        select(Team)
-        .where(Team.tournament_id == slot.tournament_id)
-        .order_by(col(Team.name))
-    )
-    return list(db.exec(statement).all())
-
-
 def _entries(db: Session, lineup: TieLineup) -> list[LineupEntry]:
     assert lineup.id is not None
     rows = db.exec(
@@ -111,13 +97,26 @@ def _recheck(db: Session, team: Team, entries: list[LineupEntry]) -> ValidationR
 
 
 def slot_submissions(db: Session, slot: RoundSlot) -> list[TeamSubmission]:
-    """Each admitted team with its latest submission, outstanding if none."""
+    """Every team in a slot, by name, with whether the slot admits it and its latest
+    submission. A team taken off the slot keeps its submission, so no lineup is
+    hidden."""
     assert slot.id is not None
+    allowlist = {team.id for team in list_admitted_teams(db, slot.id)}
+    teams = db.exec(
+        select(Team)
+        .where(Team.tournament_id == slot.tournament_id)
+        .order_by(col(Team.name))
+    ).all()
     submissions: list[TeamSubmission] = []
-    for team in _effective_teams(db, slot):
+    for team in teams:
         assert team.id is not None
         submissions.append(
-            TeamSubmission(team=team, lineup=latest_lineup(db, slot.id, team.id))
+            TeamSubmission(
+                team=team,
+                # An empty allowlist admits every team.
+                admitted=not allowlist or team.id in allowlist,
+                lineup=latest_lineup(db, slot.id, team.id),
+            )
         )
     return submissions
 

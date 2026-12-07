@@ -40,6 +40,7 @@ class PlayerRef(BaseModel):
 class SubmissionSummary(BaseModel):
     team_id: uuid.UUID
     team_name: str
+    admitted: bool
     submitted: bool
     lineup_id: uuid.UUID | None
     version: int | None
@@ -103,6 +104,7 @@ def _summaries(items: list[TeamSubmission]) -> list[SubmissionSummary]:
             SubmissionSummary(
                 team_id=item.team.id,
                 team_name=item.team.name,
+                admitted=item.admitted,
                 submitted=lineup is not None,
                 lineup_id=lineup.id if lineup is not None else None,
                 version=lineup.version if lineup is not None else None,
