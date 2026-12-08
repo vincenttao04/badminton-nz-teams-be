@@ -174,8 +174,6 @@ def update_lineup_window(
             "Close the Lineup Window, set a new cut-off, choose teams, "
             "or change the description."
         )
-    if body.status is not None and body.closes_at is not None:
-        raise _unprocessable("Close the Lineup Window or set a new cut-off, not both.")
     try:
         window = update_window(
             db,
