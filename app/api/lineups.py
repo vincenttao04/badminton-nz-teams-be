@@ -11,8 +11,8 @@ from app.rules import Entry, Lineup
 from app.rules.results import ValidationResult
 from app.services.lineups import (
     LineupShapeError,
+    LineupWindowNotAcceptingError,
     NoApprovedListError,
-    SlotClosedError,
     TeamNotAdmittedError,
     UnknownPlayerError,
     check_team_lineup,
@@ -20,12 +20,12 @@ from app.services.lineups import (
     submit_lineup,
     tie_format_for_team,
 )
-from app.services.slots import RoundSlotNotFoundError
-from app.services.team_slots import (
+from app.services.team_windows import (
     TeamLineupNotFoundError,
     current_team_lineup,
-    open_team_slots,
+    open_team_windows,
 )
+from app.services.windows import LineupWindowNotFoundError
 
 router = APIRouter(prefix="/lineup", tags=["tie lineup"])
 
@@ -181,11 +181,11 @@ def submit_lineup_endpoint(
     the same matches as the current one creates no version (200)."""
     try:
         outcome = submit_lineup(db, team, body.round_slot_id, _to_lineup(body.entries))
-    except RoundSlotNotFoundError as exc:
+    except LineupWindowNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Round slot not found"
         ) from exc
-    except SlotClosedError as exc:
+    except LineupWindowNotAcceptingError as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail=str(exc)
         ) from exc
@@ -207,7 +207,7 @@ def submit_lineup_endpoint(
     assert submission.created_at is not None
     return LineupSubmitResponse(
         id=submission.id,
-        round_slot_id=submission.round_slot_id,
+        round_slot_id=submission.lineup_window_id,
         team_id=submission.team_id,
         version=submission.version,
         status=submission.status,
@@ -222,8 +222,8 @@ def read_team_slots(team: CurrentTeam, db: DbSession) -> TeamSlotsResponse:
     tournament = db.get(Tournament, team.tournament_id)
     assert tournament is not None
     slots: list[TeamSlotResponse] = []
-    for item in open_team_slots(db, team):
-        assert item.slot.id is not None
+    for item in open_team_windows(db, team):
+        assert item.window.id is not None
         lineup = item.lineup
         summary: TeamLineupSummary | None = None
         if lineup is not None:
@@ -237,11 +237,11 @@ def read_team_slots(team: CurrentTeam, db: DbSession) -> TeamSlotsResponse:
             )
         slots.append(
             TeamSlotResponse(
-                id=item.slot.id,
-                description=item.slot.description,
+                id=item.window.id,
+                description=item.window.description,
                 number=item.number,
-                opens_at=item.slot.opens_at,
-                closes_at=item.slot.closes_at,
+                opens_at=item.window.opens_at,
+                closes_at=item.window.closes_at,
                 lineup=summary,
             )
         )

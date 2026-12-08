@@ -9,10 +9,10 @@ from app.models import (
     Association,
     LineupEntry,
     LineupStatus,
+    LineupWindow,
     Player,
     Role,
     RoleAssignment,
-    RoundSlot,
     Team,
     TieLineup,
     Tournament,
@@ -116,7 +116,7 @@ def _seed_list(db_session: Session, team_id: uuid.UUID) -> dict[str, uuid.UUID]:
 
 
 def _slot(db_session: Session, tournament_id: uuid.UUID) -> uuid.UUID:
-    slot = RoundSlot(tournament_id=tournament_id, opens_at=datetime.now(UTC))
+    slot = LineupWindow(tournament_id=tournament_id, opens_at=datetime.now(UTC))
     db_session.add(slot)
     db_session.commit()
     assert slot.id is not None
@@ -134,7 +134,7 @@ def _lineup(
     version: int = 1,
 ) -> uuid.UUID:
     lineup = TieLineup(
-        round_slot_id=slot_id, team_id=team_id, version=version, status=status
+        lineup_window_id=slot_id, team_id=team_id, version=version, status=status
     )
     db_session.add(lineup)
     db_session.commit()

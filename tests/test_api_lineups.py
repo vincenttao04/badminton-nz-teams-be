@@ -8,10 +8,10 @@ from sqlmodel import Session
 from app.auth.hashing import hash_secret
 from app.models import (
     Association,
+    LineupWindow,
+    LineupWindowTeam,
     Role,
     RoleAssignment,
-    RoundSlot,
-    SlotTeam,
     Team,
     Tournament,
     User,
@@ -308,7 +308,7 @@ def _slot(
     closes_at: datetime | None = None,
     admit: Team | None = None,
 ) -> uuid.UUID:
-    slot = RoundSlot(
+    slot = LineupWindow(
         tournament_id=tournament_id,
         opens_at=opens_at,
         closes_at=closes_at,
@@ -318,7 +318,7 @@ def _slot(
     assert slot.id is not None
     if admit is not None:
         assert admit.id is not None
-        db_session.add(SlotTeam(round_slot_id=slot.id, team_id=admit.id))
+        db_session.add(LineupWindowTeam(lineup_window_id=slot.id, team_id=admit.id))
         db_session.commit()
     return slot.id
 
@@ -384,7 +384,7 @@ def test_slots_carry_the_latest_lineup(client: TestClient, db_session: Session) 
 def test_slots_carry_the_description(client: TestClient, db_session: Session) -> None:
     team = _make_team(db_session)
     opened = datetime.now(UTC) - timedelta(hours=1)
-    slot = db_session.get(RoundSlot, _slot(db_session, team.tournament_id, opened))
+    slot = db_session.get(LineupWindow, _slot(db_session, team.tournament_id, opened))
     assert slot is not None
     slot.description = "Semi-finals"
     db_session.add(slot)
@@ -440,7 +440,7 @@ def test_current_lineup_after_the_cut_off_is_404(
     _login_team(client, team)
     _submit(client, slot_id)
 
-    slot = db_session.get(RoundSlot, slot_id)
+    slot = db_session.get(LineupWindow, slot_id)
     assert slot is not None
     slot.closes_at = now - timedelta(minutes=1)
     db_session.add(slot)

@@ -7,10 +7,10 @@ from sqlmodel import Field
 from app.models.base import Base
 
 
-class RoundSlot(Base, table=True):
+class LineupWindow(Base, table=True):
     """A submission window an official opens for a wave of ties."""
 
-    ## A slot with no SlotTeam rows admits every team in its tournament;
+    ## A window with no LineupWindowTeam rows admits every team in its tournament;
     ## adding rows narrows it to exactly those teams.
 
     tournament_id: uuid.UUID = Field(foreign_key="tournament.id", index=True)
@@ -19,16 +19,16 @@ class RoundSlot(Base, table=True):
     closes_at: datetime | None = Field(default=None, sa_type=DateTime(timezone=True))
 
 
-class SlotTeam(Base, table=True):
-    """A team admitted to a round slot (US-41 selective gating).
+class LineupWindowTeam(Base, table=True):
+    """A team admitted to a Lineup Window (US-41 selective gating).
 
-    Its absence is meaningful: a slot with no rows admits all of its
+    Its absence is meaningful: a window with no rows admits all of its
     tournament's teams, so rows act as an allowlist, not a blocklist.
     """
 
     __table_args__ = (
-        UniqueConstraint("round_slot_id", "team_id", name="uq_team_per_slot"),
+        UniqueConstraint("lineup_window_id", "team_id", name="uq_team_per_window"),
     )
 
-    round_slot_id: uuid.UUID = Field(foreign_key="roundslot.id", index=True)
+    lineup_window_id: uuid.UUID = Field(foreign_key="lineupwindow.id", index=True)
     team_id: uuid.UUID = Field(foreign_key="team.id", index=True)

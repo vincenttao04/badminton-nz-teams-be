@@ -6,24 +6,24 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import AwareDatetime, BaseModel, ConfigDict, StringConstraints
 
 from app.api.deps import DbSession, get_current_session, require_roles
-from app.models import Role, RoundSlot
+from app.models import LineupWindow, Role
 from app.models.enums import RoundSlotStatus
-from app.services.slots import (
-    RoundSlotClosedError,
-    RoundSlotNotFoundError,
-    RoundSlotNotOpenError,
-    RoundSlotOpenedError,
-    RoundSlotTeamError,
-    RoundSlotWindowError,
-    delete_slot,
-    get_slot,
-    list_admitted_teams,
-    list_slots,
-    open_slot,
-    slot_status,
-    update_slot,
-)
 from app.services.tournaments import TournamentNotFoundError, get_tournament
+from app.services.windows import (
+    LineupWindowClosedError,
+    LineupWindowCutOffError,
+    LineupWindowNotFoundError,
+    LineupWindowNotOpenError,
+    LineupWindowOpenedError,
+    LineupWindowTeamError,
+    delete_window,
+    get_window,
+    list_admitted_teams,
+    list_windows,
+    open_window,
+    update_window,
+    window_status,
+)
 
 router = APIRouter(tags=["round slots"])
 
@@ -76,10 +76,10 @@ class SlotTeamsResponse(BaseModel):
     teams: list[SlotTeamMember]
 
 
-def _slot_response(slot: RoundSlot) -> SlotResponse:
+def _slot_response(slot: LineupWindow) -> SlotResponse:
     """A slot with its status worked out from its cut-off."""
     return SlotResponse.model_validate(
-        {**slot.model_dump(), "status": slot_status(slot, datetime.now(UTC))}
+        {**slot.model_dump(), "status": window_status(slot, datetime.now(UTC))}
     )
 
 
@@ -114,7 +114,7 @@ def open_round_slot(
     except TournamentNotFoundError as exc:
         raise _tournament_not_found() from exc
     try:
-        slot = open_slot(
+        slot = open_window(
             db,
             tournament_id=tournament_id,
             description=body.description,
@@ -122,7 +122,7 @@ def open_round_slot(
             closes_at=body.closes_at,
             team_ids=body.team_ids,
         )
-    except (RoundSlotWindowError, RoundSlotTeamError) as exc:
+    except (LineupWindowCutOffError, LineupWindowTeamError) as exc:
         raise _unprocessable(str(exc)) from exc
     return _slot_response(slot)
 
@@ -133,14 +133,14 @@ def list_round_slots(tournament_id: uuid.UUID, db: DbSession) -> list[SlotRespon
         get_tournament(db, tournament_id)
     except TournamentNotFoundError as exc:
         raise _tournament_not_found() from exc
-    return [_slot_response(slot) for slot in list_slots(db, tournament_id)]
+    return [_slot_response(slot) for slot in list_windows(db, tournament_id)]
 
 
 @router.get("/slots/{slot_id}", dependencies=[_require_session])
 def read_round_slot(slot_id: uuid.UUID, db: DbSession) -> SlotResponse:
     try:
-        slot = get_slot(db, slot_id)
-    except RoundSlotNotFoundError as exc:
+        slot = get_window(db, slot_id)
+    except LineupWindowNotFoundError as exc:
         raise _slot_not_found() from exc
     return _slot_response(slot)
 
@@ -149,7 +149,7 @@ def read_round_slot(slot_id: uuid.UUID, db: DbSession) -> SlotResponse:
 def list_round_slot_teams(slot_id: uuid.UUID, db: DbSession) -> SlotTeamsResponse:
     try:
         teams = list_admitted_teams(db, slot_id)
-    except RoundSlotNotFoundError as exc:
+    except LineupWindowNotFoundError as exc:
         raise _slot_not_found() from exc
     return SlotTeamsResponse(
         admits_all=not teams,
@@ -171,7 +171,7 @@ def update_round_slot(
     if body.status is not None and body.closes_at is not None:
         raise _unprocessable("Close the slot or set a new cut-off, not both.")
     try:
-        slot = update_slot(
+        slot = update_window(
             db,
             slot_id,
             close=body.status is not None,
@@ -184,13 +184,13 @@ def update_round_slot(
                 else None
             ),
         )
-    except RoundSlotNotFoundError as exc:
+    except LineupWindowNotFoundError as exc:
         raise _slot_not_found() from exc
-    except (RoundSlotNotOpenError, RoundSlotClosedError) as exc:
+    except (LineupWindowNotOpenError, LineupWindowClosedError) as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail=str(exc)
         ) from exc
-    except (RoundSlotWindowError, RoundSlotTeamError) as exc:
+    except (LineupWindowCutOffError, LineupWindowTeamError) as exc:
         raise _unprocessable(str(exc)) from exc
     return _slot_response(slot)
 
@@ -203,10 +203,10 @@ def update_round_slot(
 def delete_round_slot(slot_id: uuid.UUID, db: DbSession) -> None:
     """Delete a slot that has not opened yet."""
     try:
-        delete_slot(db, slot_id)
-    except RoundSlotNotFoundError as exc:
+        delete_window(db, slot_id)
+    except LineupWindowNotFoundError as exc:
         raise _slot_not_found() from exc
-    except RoundSlotOpenedError as exc:
+    except LineupWindowOpenedError as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail=str(exc)
         ) from exc

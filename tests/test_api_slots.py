@@ -5,7 +5,14 @@ from fastapi.testclient import TestClient
 from sqlmodel import Session
 
 from app.auth.hashing import hash_secret
-from app.models import Association, Role, RoleAssignment, RoundSlot, Team, User
+from app.models import (
+    Association,
+    LineupWindow,
+    Role,
+    RoleAssignment,
+    Team,
+    User,
+)
 
 # Tomorrow, so a cut-off set from these is always in the future.
 _OPENS_AT = datetime.now(UTC).replace(microsecond=0) + timedelta(days=1)
@@ -208,7 +215,7 @@ def test_a_slot_closes_at_its_cut_off(client: TestClient, db_session: Session) -
     _login_official(client, db_session)
     tournament_id = _create_tournament(client)
     slot = _open_slot(client, tournament_id, closes_at=_CLOSES_AT.isoformat())
-    row = db_session.get(RoundSlot, uuid.UUID(str(slot["id"])))
+    row = db_session.get(LineupWindow, uuid.UUID(str(slot["id"])))
     assert row is not None
     row.closes_at = datetime.now(UTC) - timedelta(minutes=1)
     db_session.add(row)

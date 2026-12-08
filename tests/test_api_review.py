@@ -9,10 +9,10 @@ from app.auth.hashing import hash_secret
 from app.models import (
     Association,
     LineupStatus,
+    LineupWindow,
+    LineupWindowTeam,
     Role,
     RoleAssignment,
-    RoundSlot,
-    SlotTeam,
     Team,
     TieLineup,
     Tournament,
@@ -83,7 +83,7 @@ def _make_team(db_session: Session, tournament_id: uuid.UUID, name: str) -> uuid
 
 
 def _open_slot(db_session: Session, tournament_id: uuid.UUID) -> uuid.UUID:
-    slot = RoundSlot(
+    slot = LineupWindow(
         tournament_id=tournament_id,
         opens_at=datetime.now(UTC),
     )
@@ -101,7 +101,7 @@ def _submit(
 ) -> None:
     db_session.add(
         TieLineup(
-            round_slot_id=slot_id,
+            lineup_window_id=slot_id,
             team_id=team_id,
             version=1,
             status=status,
@@ -152,7 +152,7 @@ def test_slot_submissions_marks_the_teams_a_slot_does_not_admit(
     team_a = _make_team(db_session, tournament_id, "Alpha")
     team_b = _make_team(db_session, tournament_id, "Bravo")
     slot_id = _open_slot(db_session, tournament_id)
-    db_session.add(SlotTeam(round_slot_id=slot_id, team_id=team_a))
+    db_session.add(LineupWindowTeam(lineup_window_id=slot_id, team_id=team_a))
     db_session.commit()
 
     response = client.get(f"/v1/slots/{slot_id}/submissions")
@@ -172,7 +172,7 @@ def test_a_team_taken_off_a_slot_keeps_its_lineup(
     slot_id = _open_slot(db_session, tournament_id)
     _submit(db_session, slot_id, team_a)
     # Narrow the slot to Bravo after Alpha has submitted.
-    db_session.add(SlotTeam(round_slot_id=slot_id, team_id=team_b))
+    db_session.add(LineupWindowTeam(lineup_window_id=slot_id, team_id=team_b))
     db_session.commit()
 
     response = client.get(f"/v1/slots/{slot_id}/submissions")

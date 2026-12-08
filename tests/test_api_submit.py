@@ -9,9 +9,9 @@ from sqlmodel import Session, select
 from app.auth.hashing import hash_secret
 from app.models import (
     Association,
+    LineupWindow,
+    LineupWindowTeam,
     Player,
-    RoundSlot,
-    SlotTeam,
     Team,
     TieLineup,
     Tournament,
@@ -89,7 +89,7 @@ def _open_slot(
     opens_at: datetime | None = None,
     closes_at: datetime | None = None,
 ) -> uuid.UUID:
-    slot = RoundSlot(
+    slot = LineupWindow(
         tournament_id=tournament_id,
         opens_at=opens_at or datetime.now(UTC),
         closes_at=closes_at,
@@ -228,7 +228,7 @@ def test_resubmit_supersedes_the_previous_version(
 
     rows = db_session.exec(
         select(TieLineup).where(
-            TieLineup.round_slot_id == slot_id,
+            TieLineup.lineup_window_id == slot_id,
             TieLineup.team_id == team.id,
         )
     ).all()
@@ -260,7 +260,7 @@ def test_an_unchanged_resubmit_keeps_the_current_version(
     assert again.json()["version"] == 1
 
     rows = db_session.exec(
-        select(TieLineup).where(TieLineup.round_slot_id == slot_id)
+        select(TieLineup).where(TieLineup.lineup_window_id == slot_id)
     ).all()
     assert len(rows) == 1
 
@@ -339,7 +339,7 @@ def test_submit_when_not_admitted_is_403(
     other = _make_team(db_session, name="Team B")
     assert other.id is not None
     # An allowlist that admits another team excludes ours.
-    db_session.add(SlotTeam(round_slot_id=slot_id, team_id=other.id))
+    db_session.add(LineupWindowTeam(lineup_window_id=slot_id, team_id=other.id))
     db_session.commit()
     _login_team(client, team)
     response = _submit(client, slot_id, _valid_entries(client))

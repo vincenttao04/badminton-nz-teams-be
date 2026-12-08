@@ -18,11 +18,11 @@ from app.services.review import (
     flag_lineup,
     lineup_detail,
     mark_copied,
-    slot_submissions,
-    tournament_slots,
+    tournament_windows,
+    window_submissions,
 )
-from app.services.slots import RoundSlotNotFoundError, get_slot, slot_status
 from app.services.tournaments import TournamentNotFoundError
+from app.services.windows import LineupWindowNotFoundError, get_window, window_status
 
 router = APIRouter(tags=["official review"])
 
@@ -122,7 +122,7 @@ def _detail_response(detail: LineupDetail) -> LineupDetailResponse:
     assert detail.team.id is not None
     return LineupDetailResponse(
         id=lineup.id,
-        round_slot_id=lineup.round_slot_id,
+        round_slot_id=lineup.lineup_window_id,
         team_id=detail.team.id,
         team_name=detail.team.name,
         version=lineup.version,
@@ -169,15 +169,15 @@ def _conflict(exc: LineupActionError) -> HTTPException:
 @router.get("/slots/{slot_id}/submissions", dependencies=[_require_official])
 def read_slot_submissions(slot_id: uuid.UUID, db: DbSession) -> SlotSubmissionsResponse:
     try:
-        slot = get_slot(db, slot_id)
-    except RoundSlotNotFoundError as exc:
+        slot = get_window(db, slot_id)
+    except LineupWindowNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Round slot not found"
         ) from exc
     return SlotSubmissionsResponse(
         slot_id=slot_id,
-        status=slot_status(slot, datetime.now(UTC)),
-        submissions=_summaries(slot_submissions(db, slot)),
+        status=window_status(slot, datetime.now(UTC)),
+        submissions=_summaries(window_submissions(db, slot)),
     )
 
 
@@ -186,7 +186,7 @@ def read_tournament_dashboard(
     tournament_id: uuid.UUID, db: DbSession
 ) -> DashboardResponse:
     try:
-        slots = tournament_slots(db, tournament_id)
+        slots = tournament_windows(db, tournament_id)
     except TournamentNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Tournament not found"
@@ -199,10 +199,10 @@ def read_tournament_dashboard(
             DashboardSlot(
                 id=slot.id,
                 description=slot.description,
-                status=slot_status(slot, now),
+                status=window_status(slot, now),
                 opens_at=slot.opens_at,
                 closes_at=slot.closes_at,
-                submissions=_summaries(slot_submissions(db, slot)),
+                submissions=_summaries(window_submissions(db, slot)),
             )
         )
     return DashboardResponse(tournament_id=tournament_id, slots=dashboard_slots)
