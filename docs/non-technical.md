@@ -652,7 +652,7 @@ As a Team Manager, I want to be notified when our Lineup Window opens, so that I
 
 **Acceptance criteria**
 
-- Given that the official opens a Lineup Window in our team, the system notifies us that it is open.
+- Given that the official opens a Lineup Window for our team, the system notifies us that it is open.
 - Given the notification, it says which round it is and when the Lineup Window closes.
 
 *Source: Solution Outline, Phase B, the Lineup Window is the signal to submit; Problem Statement, time pressure.*
