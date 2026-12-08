@@ -7,7 +7,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, StringConstraints
 
 from app.api.deps import DbSession, get_current_session, require_roles
 from app.models import LineupWindow, Role
-from app.models.enums import RoundSlotStatus
+from app.models.enums import LineupWindowStatus
 from app.services.tournaments import TournamentNotFoundError, get_tournament
 from app.services.windows import (
     LineupWindowClosedError,
@@ -25,67 +25,67 @@ from app.services.windows import (
     window_status,
 )
 
-router = APIRouter(tags=["round slots"])
+router = APIRouter(tags=["lineup windows"])
 
 _require_official = Depends(require_roles(Role.TECHNICAL_OFFICIAL))
 _require_session = Depends(get_current_session)
 
-# One line on what a slot is for. Officials and teams both see it.
+# One line on what a window is for. Officials and teams both see it.
 Description = Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)]
 
 
-class SlotOpen(BaseModel):
+class LineupWindowOpen(BaseModel):
     description: Description | None = None
     opens_at: AwareDatetime | None = None
     closes_at: AwareDatetime | None = None
     team_ids: list[uuid.UUID] | None = None
 
 
-class SlotUpdate(BaseModel):
-    # "closed" closes the slot now. A new closes_at extends an open slot or
+class LineupWindowUpdate(BaseModel):
+    # "closed" closes the window now. A new closes_at extends an open window or
     # reopens a closed one. A description replaces the current one; an empty
     # one (or null) removes it, and leaving it out keeps it.
     description: Description | None = None
-    status: Literal[RoundSlotStatus.CLOSED] | None = None
+    status: Literal[LineupWindowStatus.CLOSED] | None = None
     closes_at: AwareDatetime | None = None
     team_ids: list[uuid.UUID] | None = None
 
 
-class SlotResponse(BaseModel):
+class LineupWindowResponse(BaseModel):
     id: uuid.UUID
     tournament_id: uuid.UUID
     description: str | None
-    status: RoundSlotStatus
+    status: LineupWindowStatus
     opens_at: datetime
     closes_at: datetime | None
     created_at: datetime
     updated_at: datetime
 
 
-class SlotTeamMember(BaseModel):
+class LineupWindowTeamMember(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
     name: str
 
 
-class SlotTeamsResponse(BaseModel):
-    # admits_all is true when no teams are listed: the slot admits every team
+class LineupWindowTeamsResponse(BaseModel):
+    # admits_all is true when no teams are listed: the window admits every team
     # in its tournament.
     admits_all: bool
-    teams: list[SlotTeamMember]
+    teams: list[LineupWindowTeamMember]
 
 
-def _slot_response(slot: LineupWindow) -> SlotResponse:
-    """A slot with its status worked out from its cut-off."""
-    return SlotResponse.model_validate(
-        {**slot.model_dump(), "status": window_status(slot, datetime.now(UTC))}
+def _window_response(window: LineupWindow) -> LineupWindowResponse:
+    """A window with its status worked out from its cut-off."""
+    return LineupWindowResponse.model_validate(
+        {**window.model_dump(), "status": window_status(window, datetime.now(UTC))}
     )
 
 
-def _slot_not_found() -> HTTPException:
+def _window_not_found() -> HTTPException:
     return HTTPException(
-        status_code=status.HTTP_404_NOT_FOUND, detail="Round slot not found"
+        status_code=status.HTTP_404_NOT_FOUND, detail="Lineup Window not found"
     )
 
 
@@ -102,19 +102,19 @@ def _unprocessable(detail: str) -> HTTPException:
 
 
 @router.post(
-    "/tournaments/{tournament_id}/slots",
+    "/tournaments/{tournament_id}/windows",
     status_code=status.HTTP_201_CREATED,
     dependencies=[_require_official],
 )
-def open_round_slot(
-    tournament_id: uuid.UUID, body: SlotOpen, db: DbSession
-) -> SlotResponse:
+def open_lineup_window(
+    tournament_id: uuid.UUID, body: LineupWindowOpen, db: DbSession
+) -> LineupWindowResponse:
     try:
         get_tournament(db, tournament_id)
     except TournamentNotFoundError as exc:
         raise _tournament_not_found() from exc
     try:
-        slot = open_window(
+        window = open_window(
             db,
             tournament_id=tournament_id,
             description=body.description,
@@ -124,56 +124,62 @@ def open_round_slot(
         )
     except (LineupWindowCutOffError, LineupWindowTeamError) as exc:
         raise _unprocessable(str(exc)) from exc
-    return _slot_response(slot)
+    return _window_response(window)
 
 
-@router.get("/tournaments/{tournament_id}/slots", dependencies=[_require_session])
-def list_round_slots(tournament_id: uuid.UUID, db: DbSession) -> list[SlotResponse]:
+@router.get("/tournaments/{tournament_id}/windows", dependencies=[_require_session])
+def list_lineup_windows(
+    tournament_id: uuid.UUID, db: DbSession
+) -> list[LineupWindowResponse]:
     try:
         get_tournament(db, tournament_id)
     except TournamentNotFoundError as exc:
         raise _tournament_not_found() from exc
-    return [_slot_response(slot) for slot in list_windows(db, tournament_id)]
+    return [_window_response(window) for window in list_windows(db, tournament_id)]
 
 
-@router.get("/slots/{slot_id}", dependencies=[_require_session])
-def read_round_slot(slot_id: uuid.UUID, db: DbSession) -> SlotResponse:
+@router.get("/windows/{lineup_window_id}", dependencies=[_require_session])
+def read_lineup_window(
+    lineup_window_id: uuid.UUID, db: DbSession
+) -> LineupWindowResponse:
     try:
-        slot = get_window(db, slot_id)
+        window = get_window(db, lineup_window_id)
     except LineupWindowNotFoundError as exc:
-        raise _slot_not_found() from exc
-    return _slot_response(slot)
+        raise _window_not_found() from exc
+    return _window_response(window)
 
 
-@router.get("/slots/{slot_id}/teams", dependencies=[_require_session])
-def list_round_slot_teams(slot_id: uuid.UUID, db: DbSession) -> SlotTeamsResponse:
+@router.get("/windows/{lineup_window_id}/teams", dependencies=[_require_session])
+def list_lineup_window_teams(
+    lineup_window_id: uuid.UUID, db: DbSession
+) -> LineupWindowTeamsResponse:
     try:
-        teams = list_admitted_teams(db, slot_id)
+        teams = list_admitted_teams(db, lineup_window_id)
     except LineupWindowNotFoundError as exc:
-        raise _slot_not_found() from exc
-    return SlotTeamsResponse(
+        raise _window_not_found() from exc
+    return LineupWindowTeamsResponse(
         admits_all=not teams,
-        teams=[SlotTeamMember.model_validate(team) for team in teams],
+        teams=[LineupWindowTeamMember.model_validate(team) for team in teams],
     )
 
 
-@router.patch("/slots/{slot_id}", dependencies=[_require_official])
-def update_round_slot(
-    slot_id: uuid.UUID, body: SlotUpdate, db: DbSession
-) -> SlotResponse:
+@router.patch("/windows/{lineup_window_id}", dependencies=[_require_official])
+def update_lineup_window(
+    lineup_window_id: uuid.UUID, body: LineupWindowUpdate, db: DbSession
+) -> LineupWindowResponse:
     if body.status is not None and body.closes_at is not None:
-        raise _unprocessable("Close the slot or set a new cut-off, not both.")
+        raise _unprocessable("Close the Lineup Window or set a new cut-off, not both.")
     if not body.model_fields_set:
         raise _unprocessable(
-            "Close the slot, set a new cut-off, choose teams, "
+            "Close the Lineup Window, set a new cut-off, choose teams, "
             "or change the description."
         )
     if body.status is not None and body.closes_at is not None:
-        raise _unprocessable("Close the slot or set a new cut-off, not both.")
+        raise _unprocessable("Close the Lineup Window or set a new cut-off, not both.")
     try:
-        slot = update_window(
+        window = update_window(
             db,
-            slot_id,
+            lineup_window_id,
             close=body.status is not None,
             closes_at=body.closes_at,
             team_ids=body.team_ids,
@@ -185,27 +191,27 @@ def update_round_slot(
             ),
         )
     except LineupWindowNotFoundError as exc:
-        raise _slot_not_found() from exc
+        raise _window_not_found() from exc
     except (LineupWindowNotOpenError, LineupWindowClosedError) as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail=str(exc)
         ) from exc
     except (LineupWindowCutOffError, LineupWindowTeamError) as exc:
         raise _unprocessable(str(exc)) from exc
-    return _slot_response(slot)
+    return _window_response(window)
 
 
 @router.delete(
-    "/slots/{slot_id}",
+    "/windows/{lineup_window_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     dependencies=[_require_official],
 )
-def delete_round_slot(slot_id: uuid.UUID, db: DbSession) -> None:
-    """Delete a slot that has not opened yet."""
+def delete_lineup_window(lineup_window_id: uuid.UUID, db: DbSession) -> None:
+    """Delete a window that has not opened yet."""
     try:
-        delete_window(db, slot_id)
+        delete_window(db, lineup_window_id)
     except LineupWindowNotFoundError as exc:
-        raise _slot_not_found() from exc
+        raise _window_not_found() from exc
     except LineupWindowOpenedError as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail=str(exc)

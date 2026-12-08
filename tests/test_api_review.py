@@ -82,26 +82,26 @@ def _make_team(db_session: Session, tournament_id: uuid.UUID, name: str) -> uuid
     return team.id
 
 
-def _open_slot(db_session: Session, tournament_id: uuid.UUID) -> uuid.UUID:
-    slot = LineupWindow(
+def _open_window(db_session: Session, tournament_id: uuid.UUID) -> uuid.UUID:
+    window = LineupWindow(
         tournament_id=tournament_id,
         opens_at=datetime.now(UTC),
     )
-    db_session.add(slot)
+    db_session.add(window)
     db_session.commit()
-    assert slot.id is not None
-    return slot.id
+    assert window.id is not None
+    return window.id
 
 
 def _submit(
     db_session: Session,
-    slot_id: uuid.UUID,
+    lineup_window_id: uuid.UUID,
     team_id: uuid.UUID,
     status: LineupStatus = LineupStatus.SUBMITTED,
 ) -> None:
     db_session.add(
         TieLineup(
-            lineup_window_id=slot_id,
+            lineup_window_id=lineup_window_id,
             team_id=team_id,
             version=1,
             status=status,
@@ -117,17 +117,17 @@ def _find(submissions: list[dict[str, Any]], team_id: uuid.UUID) -> dict[str, An
     raise AssertionError(f"no submission for team {team_id}")
 
 
-def test_slot_submissions_shows_submitted_and_outstanding(
+def test_window_submissions_shows_submitted_and_outstanding(
     client: TestClient, db_session: Session
 ) -> None:
     _login_official(client, db_session)
     tournament_id = _make_tournament(db_session)
     team_a = _make_team(db_session, tournament_id, "Alpha")
     team_b = _make_team(db_session, tournament_id, "Bravo")
-    slot_id = _open_slot(db_session, tournament_id)
-    _submit(db_session, slot_id, team_a)
+    lineup_window_id = _open_window(db_session, tournament_id)
+    _submit(db_session, lineup_window_id, team_a)
 
-    response = client.get(f"/v1/slots/{slot_id}/submissions")
+    response = client.get(f"/v1/windows/{lineup_window_id}/submissions")
     assert response.status_code == 200
     body = response.json()
     assert body["status"] == "open"
@@ -144,81 +144,81 @@ def test_slot_submissions_shows_submitted_and_outstanding(
     assert outstanding["lineup_id"] is None
 
 
-def test_slot_submissions_marks_the_teams_a_slot_does_not_admit(
+def test_window_submissions_marks_the_teams_a_window_does_not_admit(
     client: TestClient, db_session: Session
 ) -> None:
     _login_official(client, db_session)
     tournament_id = _make_tournament(db_session)
     team_a = _make_team(db_session, tournament_id, "Alpha")
     team_b = _make_team(db_session, tournament_id, "Bravo")
-    slot_id = _open_slot(db_session, tournament_id)
-    db_session.add(LineupWindowTeam(lineup_window_id=slot_id, team_id=team_a))
+    lineup_window_id = _open_window(db_session, tournament_id)
+    db_session.add(LineupWindowTeam(lineup_window_id=lineup_window_id, team_id=team_a))
     db_session.commit()
 
-    response = client.get(f"/v1/slots/{slot_id}/submissions")
+    response = client.get(f"/v1/windows/{lineup_window_id}/submissions")
     assert response.status_code == 200
     submissions = response.json()["submissions"]
     assert _find(submissions, team_a)["admitted"] is True
     assert _find(submissions, team_b)["admitted"] is False
 
 
-def test_a_team_taken_off_a_slot_keeps_its_lineup(
+def test_a_team_taken_off_a_window_keeps_its_lineup(
     client: TestClient, db_session: Session
 ) -> None:
     _login_official(client, db_session)
     tournament_id = _make_tournament(db_session)
     team_a = _make_team(db_session, tournament_id, "Alpha")
     team_b = _make_team(db_session, tournament_id, "Bravo")
-    slot_id = _open_slot(db_session, tournament_id)
-    _submit(db_session, slot_id, team_a)
-    # Narrow the slot to Bravo after Alpha has submitted.
-    db_session.add(LineupWindowTeam(lineup_window_id=slot_id, team_id=team_b))
+    lineup_window_id = _open_window(db_session, tournament_id)
+    _submit(db_session, lineup_window_id, team_a)
+    # Narrow the window to Bravo after Alpha has submitted.
+    db_session.add(LineupWindowTeam(lineup_window_id=lineup_window_id, team_id=team_b))
     db_session.commit()
 
-    response = client.get(f"/v1/slots/{slot_id}/submissions")
+    response = client.get(f"/v1/windows/{lineup_window_id}/submissions")
     alpha = _find(response.json()["submissions"], team_a)
     assert alpha["admitted"] is False
     assert alpha["submitted"] is True
     assert alpha["lineup_status"] == "submitted"
 
 
-def test_dashboard_lists_slots_with_submissions(
+def test_dashboard_lists_windows_with_submissions(
     client: TestClient, db_session: Session
 ) -> None:
     _login_official(client, db_session)
     tournament_id = _make_tournament(db_session)
     team_a = _make_team(db_session, tournament_id, "Alpha")
-    slot_one = _open_slot(db_session, tournament_id)
-    slot_two = _open_slot(db_session, tournament_id)
-    _submit(db_session, slot_one, team_a)
+    window_one = _open_window(db_session, tournament_id)
+    window_two = _open_window(db_session, tournament_id)
+    _submit(db_session, window_one, team_a)
 
     response = client.get(f"/v1/tournaments/{tournament_id}/dashboard")
     assert response.status_code == 200
     body = response.json()
-    assert len(body["slots"]) == 2
-    slots_by_id = {slot["id"]: slot for slot in body["slots"]}
-    assert slots_by_id[str(slot_one)]["submissions"][0]["submitted"] is True
-    assert slots_by_id[str(slot_two)]["submissions"][0]["submitted"] is False
+    assert len(body["windows"]) == 2
+    windows_by_id = {window["id"]: window for window in body["windows"]}
+    assert windows_by_id[str(window_one)]["submissions"][0]["submitted"] is True
+    assert windows_by_id[str(window_two)]["submissions"][0]["submitted"] is False
 
 
-def test_slot_submissions_requires_authentication(client: TestClient) -> None:
-    response = client.get(f"/v1/slots/{uuid.uuid4()}/submissions")
+def test_window_submissions_requires_authentication(client: TestClient) -> None:
+    response = client.get(f"/v1/windows/{uuid.uuid4()}/submissions")
     assert response.status_code == 401
 
 
-def test_slot_submissions_requires_the_official_role(
+def test_window_submissions_requires_the_official_role(
     client: TestClient, db_session: Session
 ) -> None:
     _login_plain(client, db_session)
-    response = client.get(f"/v1/slots/{uuid.uuid4()}/submissions")
+    response = client.get(f"/v1/windows/{uuid.uuid4()}/submissions")
     assert response.status_code == 403
 
 
-def test_slot_submissions_missing_slot_is_404(
+def test_window_submissions_missing_window_is_404(
     client: TestClient, db_session: Session
 ) -> None:
     _login_official(client, db_session)
-    response = client.get(f"/v1/slots/{uuid.uuid4()}/submissions")
+    response = client.get(f"/v1/windows/{uuid.uuid4()}/submissions")
     assert response.status_code == 404
 
 

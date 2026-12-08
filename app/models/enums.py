@@ -31,8 +31,8 @@ class ListStatus(StrEnum):
     APPROVED = "approved"
 
 
-class RoundSlotStatus(StrEnum):
-    """Whether a round slot is accepting submissions."""
+class LineupWindowStatus(StrEnum):
+    """Whether a Lineup Window is accepting submissions."""
 
     OPEN = "open"
     CLOSED = "closed"

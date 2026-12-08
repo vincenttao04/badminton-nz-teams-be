@@ -83,21 +83,21 @@ def _seed_list(db_session: Session, team_id: uuid.UUID) -> None:
     )
 
 
-def _open_slot(
+def _open_window(
     db_session: Session,
     tournament_id: uuid.UUID,
     opens_at: datetime | None = None,
     closes_at: datetime | None = None,
 ) -> uuid.UUID:
-    slot = LineupWindow(
+    window = LineupWindow(
         tournament_id=tournament_id,
         opens_at=opens_at or datetime.now(UTC),
         closes_at=closes_at,
     )
-    db_session.add(slot)
+    db_session.add(window)
     db_session.commit()
-    assert slot.id is not None
-    return slot.id
+    assert window.id is not None
+    return window.id
 
 
 def _login_team(client: TestClient, team: Team) -> None:
@@ -148,11 +148,11 @@ def _valid_entries(client: TestClient) -> list[dict[str, object]]:
 
 
 def _submit(
-    client: TestClient, slot_id: uuid.UUID, entries: list[dict[str, object]]
+    client: TestClient, lineup_window_id: uuid.UUID, entries: list[dict[str, object]]
 ) -> Any:
     return client.post(
         "/v1/lineup/submit",
-        json={"round_slot_id": str(slot_id), "entries": entries},
+        json={"lineup_window_id": str(lineup_window_id), "entries": entries},
     )
 
 
@@ -160,9 +160,9 @@ def test_submit_records_a_valid_lineup(client: TestClient, db_session: Session) 
     team = _make_team(db_session)
     assert team.id is not None
     _seed_list(db_session, team.id)
-    slot_id = _open_slot(db_session, team.tournament_id)
+    lineup_window_id = _open_window(db_session, team.tournament_id)
     _login_team(client, team)
-    response = _submit(client, slot_id, _valid_entries(client))
+    response = _submit(client, lineup_window_id, _valid_entries(client))
     assert response.status_code == 201
     body = response.json()
     assert body["version"] == 1
@@ -177,7 +177,7 @@ def test_submit_flags_a_lineup_that_fails_the_check(
     team = _make_team(db_session)
     assert team.id is not None
     _seed_list(db_session, team.id)
-    slot_id = _open_slot(db_session, team.tournament_id)
+    lineup_window_id = _open_window(db_session, team.tournament_id)
     stranger = Player(member_id="X9", full_name="Stranger")
     db_session.add(stranger)
     db_session.commit()
@@ -185,7 +185,7 @@ def test_submit_flags_a_lineup_that_fails_the_check(
     _login_team(client, team)
     entries = _valid_entries(client)
     entries[1]["player_id"] = str(stranger.id)  # a real player, off the list
-    response = _submit(client, slot_id, entries)
+    response = _submit(client, lineup_window_id, entries)
     assert response.status_code == 201
     body = response.json()
     assert body["status"] == "flagged"
@@ -198,11 +198,11 @@ def test_submit_with_an_unknown_player_is_422(
     team = _make_team(db_session)
     assert team.id is not None
     _seed_list(db_session, team.id)
-    slot_id = _open_slot(db_session, team.tournament_id)
+    lineup_window_id = _open_window(db_session, team.tournament_id)
     _login_team(client, team)
     entries = _valid_entries(client)
     entries[1]["player_id"] = str(uuid.uuid4())  # not a real player
-    response = _submit(client, slot_id, entries)
+    response = _submit(client, lineup_window_id, entries)
     assert response.status_code == 422
 
 
@@ -212,23 +212,23 @@ def test_resubmit_supersedes_the_previous_version(
     team = _make_team(db_session)
     assert team.id is not None
     _seed_list(db_session, team.id)
-    slot_id = _open_slot(db_session, team.tournament_id)
+    lineup_window_id = _open_window(db_session, team.tournament_id)
     _login_team(client, team)
     entries = _valid_entries(client)
-    _submit(client, slot_id, entries)
+    _submit(client, lineup_window_id, entries)
     # Swap the singles: a real change (it breaks the list order, so it is flagged).
     changed = [
         {**entries[0], "player_id": entries[1]["player_id"]},
         {**entries[1], "player_id": entries[0]["player_id"]},
         entries[2],
     ]
-    second = _submit(client, slot_id, changed)
+    second = _submit(client, lineup_window_id, changed)
     assert second.status_code == 201
     assert second.json()["version"] == 2
 
     rows = db_session.exec(
         select(TieLineup).where(
-            TieLineup.lineup_window_id == slot_id,
+            TieLineup.lineup_window_id == lineup_window_id,
             TieLineup.team_id == team.id,
         )
     ).all()
@@ -243,10 +243,10 @@ def test_an_unchanged_resubmit_keeps_the_current_version(
     team = _make_team(db_session)
     assert team.id is not None
     _seed_list(db_session, team.id)
-    slot_id = _open_slot(db_session, team.tournament_id)
+    lineup_window_id = _open_window(db_session, team.tournament_id)
     _login_team(client, team)
     entries = _valid_entries(client)
-    first = _submit(client, slot_id, entries)
+    first = _submit(client, lineup_window_id, entries)
     # The same matches in a different order, with the pair listed the other way.
     pair = entries[2]
     same = [
@@ -254,13 +254,13 @@ def test_an_unchanged_resubmit_keeps_the_current_version(
         entries[1],
         entries[0],
     ]
-    again = _submit(client, slot_id, same)
+    again = _submit(client, lineup_window_id, same)
     assert again.status_code == 200
     assert again.json()["id"] == first.json()["id"]
     assert again.json()["version"] == 1
 
     rows = db_session.exec(
-        select(TieLineup).where(TieLineup.lineup_window_id == slot_id)
+        select(TieLineup).where(TieLineup.lineup_window_id == lineup_window_id)
     ).all()
     assert len(rows) == 1
 
@@ -271,10 +271,10 @@ def test_a_submit_that_loses_a_race_retries_against_the_winner(
     team = _make_team(db_session)
     assert team.id is not None
     _seed_list(db_session, team.id)
-    slot_id = _open_slot(db_session, team.tournament_id)
+    lineup_window_id = _open_window(db_session, team.tournament_id)
     _login_team(client, team)
     entries = _valid_entries(client)
-    _submit(client, slot_id, entries)
+    _submit(client, lineup_window_id, entries)
 
     # The first save reuses version 1, as if another submit had just saved it.
     real = lineup_service._next_version
@@ -290,43 +290,43 @@ def test_a_submit_that_loses_a_race_retries_against_the_winner(
         {**entries[1], "player_id": entries[0]["player_id"]},
         entries[2],
     ]
-    response = _submit(client, slot_id, changed)
+    response = _submit(client, lineup_window_id, changed)
     assert response.status_code == 201
     assert response.json()["version"] == 2
     assert len(calls) == 2
 
 
-def test_submit_to_a_closed_slot_is_409(
+def test_submit_to_a_closed_window_is_409(
     client: TestClient, db_session: Session
 ) -> None:
     team = _make_team(db_session)
     assert team.id is not None
     _seed_list(db_session, team.id)
     now = datetime.now(UTC)
-    slot_id = _open_slot(
+    lineup_window_id = _open_window(
         db_session,
         team.tournament_id,
         opens_at=now - timedelta(hours=2),
         closes_at=now - timedelta(hours=1),
     )
     _login_team(client, team)
-    response = _submit(client, slot_id, _valid_entries(client))
+    response = _submit(client, lineup_window_id, _valid_entries(client))
     assert response.status_code == 409
-    assert response.json()["detail"] == "The round slot is closed."
+    assert response.json()["detail"] == "The Lineup Window is closed."
 
 
-def test_submit_before_the_slot_opens_is_409(
+def test_submit_before_the_window_opens_is_409(
     client: TestClient, db_session: Session
 ) -> None:
     team = _make_team(db_session)
     assert team.id is not None
     _seed_list(db_session, team.id)
     opens_at = datetime.now(UTC) + timedelta(hours=1)
-    slot_id = _open_slot(db_session, team.tournament_id, opens_at=opens_at)
+    lineup_window_id = _open_window(db_session, team.tournament_id, opens_at=opens_at)
     _login_team(client, team)
-    response = _submit(client, slot_id, _valid_entries(client))
+    response = _submit(client, lineup_window_id, _valid_entries(client))
     assert response.status_code == 409
-    assert response.json()["detail"] == "The round slot is not open yet."
+    assert response.json()["detail"] == "The Lineup Window is not open yet."
 
 
 def test_submit_when_not_admitted_is_403(
@@ -335,14 +335,16 @@ def test_submit_when_not_admitted_is_403(
     team = _make_team(db_session)
     assert team.id is not None
     _seed_list(db_session, team.id)
-    slot_id = _open_slot(db_session, team.tournament_id)
+    lineup_window_id = _open_window(db_session, team.tournament_id)
     other = _make_team(db_session, name="Team B")
     assert other.id is not None
     # An allowlist that admits another team excludes ours.
-    db_session.add(LineupWindowTeam(lineup_window_id=slot_id, team_id=other.id))
+    db_session.add(
+        LineupWindowTeam(lineup_window_id=lineup_window_id, team_id=other.id)
+    )
     db_session.commit()
     _login_team(client, team)
-    response = _submit(client, slot_id, _valid_entries(client))
+    response = _submit(client, lineup_window_id, _valid_entries(client))
     assert response.status_code == 403
 
 
@@ -352,11 +354,11 @@ def test_submit_with_a_wrong_shaped_entry_is_422(
     team = _make_team(db_session)
     assert team.id is not None
     _seed_list(db_session, team.id)
-    slot_id = _open_slot(db_session, team.tournament_id)
+    lineup_window_id = _open_window(db_session, team.tournament_id)
     _login_team(client, team)
     entries = _valid_entries(client)
     entries[0]["partner_id"] = str(uuid.uuid4())  # a singles entry with a partner
-    response = _submit(client, slot_id, entries)
+    response = _submit(client, lineup_window_id, entries)
     assert response.status_code == 422
 
 
@@ -364,28 +366,28 @@ def test_submit_without_an_approved_list_is_422(
     client: TestClient, db_session: Session
 ) -> None:
     team = _make_team(db_session)
-    slot_id = _open_slot(db_session, team.tournament_id)
+    lineup_window_id = _open_window(db_session, team.tournament_id)
     _login_team(client, team)
-    response = _submit(client, slot_id, [])
+    response = _submit(client, lineup_window_id, [])
     assert response.status_code == 422
 
 
-def test_submit_into_another_tournaments_slot_is_404(
+def test_submit_into_another_tournaments_window_is_404(
     client: TestClient, db_session: Session
 ) -> None:
     team = _make_team(db_session)
     assert team.id is not None
     _seed_list(db_session, team.id)
     other = _make_team(db_session, name="Team B")
-    other_slot_id = _open_slot(db_session, other.tournament_id)
+    other_lineup_window_id = _open_window(db_session, other.tournament_id)
     _login_team(client, team)
-    response = _submit(client, other_slot_id, _valid_entries(client))
+    response = _submit(client, other_lineup_window_id, _valid_entries(client))
     assert response.status_code == 404
 
 
 def test_submit_requires_a_team_session(client: TestClient) -> None:
     response = client.post(
         "/v1/lineup/submit",
-        json={"round_slot_id": str(uuid.uuid4()), "entries": []},
+        json={"lineup_window_id": str(uuid.uuid4()), "entries": []},
     )
     assert response.status_code == 401

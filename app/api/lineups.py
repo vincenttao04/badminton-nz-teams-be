@@ -62,13 +62,13 @@ class LineupCheckRequest(BaseModel):
 
 
 class LineupSubmitRequest(BaseModel):
-    round_slot_id: uuid.UUID
+    lineup_window_id: uuid.UUID
     entries: list[LineupEntryInput] = Field(default_factory=list)
 
 
 class LineupSubmitResponse(BaseModel):
     id: uuid.UUID
-    round_slot_id: uuid.UUID
+    lineup_window_id: uuid.UUID
     team_id: uuid.UUID
     version: int
     status: LineupStatus
@@ -83,10 +83,11 @@ class TeamLineupSummary(BaseModel):
     submitted_at: datetime
 
 
-class TeamSlotResponse(BaseModel):
+class TeamLineupWindowResponse(BaseModel):
     id: uuid.UUID
     description: str | None
-    # Opening order among all the tournament's slots, as officials number them.
+    # Opening order among all the tournament's Lineup Windows, as officials
+    # number them.
     number: int
     opens_at: datetime
     closes_at: datetime | None
@@ -102,9 +103,9 @@ class TeamLineupResponse(BaseModel):
     result: ValidationResult
 
 
-class TeamSlotsResponse(BaseModel):
+class TeamLineupWindowsResponse(BaseModel):
     tournament_name: str
-    slots: list[TeamSlotResponse]
+    windows: list[TeamLineupWindowResponse]
 
 
 def _to_lineup(entries: list[LineupEntryInput]) -> Lineup:
@@ -177,13 +178,15 @@ def check_lineup(
 def submit_lineup_endpoint(
     body: LineupSubmitRequest, team: CurrentTeam, db: DbSession, response: Response
 ) -> LineupSubmitResponse:
-    """Record a new version of the team's lineup in a slot (201). A lineup with
-    the same matches as the current one creates no version (200)."""
+    """Record a new version of the team's lineup in a Lineup Window (201). A
+    lineup with the same matches as the current one creates no version (200)."""
     try:
-        outcome = submit_lineup(db, team, body.round_slot_id, _to_lineup(body.entries))
+        outcome = submit_lineup(
+            db, team, body.lineup_window_id, _to_lineup(body.entries)
+        )
     except LineupWindowNotFoundError as exc:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Round slot not found"
+            status_code=status.HTTP_404_NOT_FOUND, detail="Lineup Window not found"
         ) from exc
     except LineupWindowNotAcceptingError as exc:
         raise HTTPException(
@@ -192,7 +195,7 @@ def submit_lineup_endpoint(
     except TeamNotAdmittedError as exc:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="This team is not admitted to the slot.",
+            detail="This team is not admitted to the Lineup Window.",
         ) from exc
     except (LineupShapeError, UnknownPlayerError) as exc:
         raise HTTPException(
@@ -207,7 +210,7 @@ def submit_lineup_endpoint(
     assert submission.created_at is not None
     return LineupSubmitResponse(
         id=submission.id,
-        round_slot_id=submission.lineup_window_id,
+        lineup_window_id=submission.lineup_window_id,
         team_id=submission.team_id,
         version=submission.version,
         status=submission.status,
@@ -216,12 +219,12 @@ def submit_lineup_endpoint(
     )
 
 
-@router.get("/slots")
-def read_team_slots(team: CurrentTeam, db: DbSession) -> TeamSlotsResponse:
-    """The round slots the signed-in team can submit to right now."""
+@router.get("/windows")
+def read_team_windows(team: CurrentTeam, db: DbSession) -> TeamLineupWindowsResponse:
+    """The Lineup Windows the signed-in team can submit to right now."""
     tournament = db.get(Tournament, team.tournament_id)
     assert tournament is not None
-    slots: list[TeamSlotResponse] = []
+    windows: list[TeamLineupWindowResponse] = []
     for item in open_team_windows(db, team):
         assert item.window.id is not None
         lineup = item.lineup
@@ -235,8 +238,8 @@ def read_team_slots(team: CurrentTeam, db: DbSession) -> TeamSlotsResponse:
                 status=lineup.status,
                 submitted_at=lineup.created_at,
             )
-        slots.append(
-            TeamSlotResponse(
+        windows.append(
+            TeamLineupWindowResponse(
                 id=item.window.id,
                 description=item.window.description,
                 number=item.number,
@@ -245,19 +248,21 @@ def read_team_slots(team: CurrentTeam, db: DbSession) -> TeamSlotsResponse:
                 lineup=summary,
             )
         )
-    return TeamSlotsResponse(tournament_name=tournament.name, slots=slots)
+    return TeamLineupWindowsResponse(tournament_name=tournament.name, windows=windows)
 
 
-@router.get("/slots/{slot_id}")
+@router.get("/windows/{lineup_window_id}")
 def read_team_lineup(
-    slot_id: uuid.UUID, team: CurrentTeam, db: DbSession
+    lineup_window_id: uuid.UUID, team: CurrentTeam, db: DbSession
 ) -> TeamLineupResponse:
-    """The signed-in team's current lineup in a slot it can submit to now."""
+    """The signed-in team's current lineup in a Lineup Window it can submit to
+    now."""
     try:
-        detail = current_team_lineup(db, team, slot_id)
+        detail = current_team_lineup(db, team, lineup_window_id)
     except TeamLineupNotFoundError as exc:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="No lineup in this slot"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No lineup in this Lineup Window",
         ) from exc
     except NoApprovedListError as exc:
         raise _no_approved_list() from exc

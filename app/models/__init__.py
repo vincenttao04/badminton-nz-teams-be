@@ -3,9 +3,9 @@ from app.models.base import Base
 from app.models.enums import (
     Event,
     LineupStatus,
+    LineupWindowStatus,
     ListStatus,
     Role,
-    RoundSlotStatus,
     enum_column,
 )
 from app.models.lineups import LineupEntry, TieLineup
@@ -22,6 +22,7 @@ __all__ = [
     "LineupEntry",
     "LineupStatus",
     "LineupWindow",
+    "LineupWindowStatus",
     "LineupWindowTeam",
     "ListEntry",
     "ListStatus",
@@ -29,7 +30,6 @@ __all__ = [
     "RankedTeamList",
     "Role",
     "RoleAssignment",
-    "RoundSlotStatus",
     "TieLineup",
     "Team",
     "Tournament",

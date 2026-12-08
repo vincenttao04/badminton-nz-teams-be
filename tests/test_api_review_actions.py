@@ -115,17 +115,17 @@ def _seed_list(db_session: Session, team_id: uuid.UUID) -> dict[str, uuid.UUID]:
     return players
 
 
-def _slot(db_session: Session, tournament_id: uuid.UUID) -> uuid.UUID:
-    slot = LineupWindow(tournament_id=tournament_id, opens_at=datetime.now(UTC))
-    db_session.add(slot)
+def _window(db_session: Session, tournament_id: uuid.UUID) -> uuid.UUID:
+    window = LineupWindow(tournament_id=tournament_id, opens_at=datetime.now(UTC))
+    db_session.add(window)
     db_session.commit()
-    assert slot.id is not None
-    return slot.id
+    assert window.id is not None
+    return window.id
 
 
 def _lineup(
     db_session: Session,
-    slot_id: uuid.UUID,
+    lineup_window_id: uuid.UUID,
     team_id: uuid.UUID,
     players: dict[str, uuid.UUID],
     *,
@@ -134,7 +134,10 @@ def _lineup(
     version: int = 1,
 ) -> uuid.UUID:
     lineup = TieLineup(
-        lineup_window_id=slot_id, team_id=team_id, version=version, status=status
+        lineup_window_id=lineup_window_id,
+        team_id=team_id,
+        version=version,
+        status=status,
     )
     db_session.add(lineup)
     db_session.commit()
@@ -176,8 +179,8 @@ def test_lineup_detail_shows_entries_and_passes(
     team = _make_team(db_session)
     assert team.id is not None
     players = _seed_list(db_session, team.id)
-    slot_id = _slot(db_session, team.tournament_id)
-    lineup_id = _lineup(db_session, slot_id, team.id, players)
+    lineup_window_id = _window(db_session, team.tournament_id)
+    lineup_id = _lineup(db_session, lineup_window_id, team.id, players)
 
     response = client.get(f"/v1/lineups/{lineup_id}")
     assert response.status_code == 200
@@ -194,9 +197,14 @@ def test_lineup_detail_shows_flags(client: TestClient, db_session: Session) -> N
     team = _make_team(db_session)
     assert team.id is not None
     players = _seed_list(db_session, team.id)
-    slot_id = _slot(db_session, team.tournament_id)
+    lineup_window_id = _window(db_session, team.tournament_id)
     lineup_id = _lineup(
-        db_session, slot_id, team.id, players, valid=False, status=LineupStatus.FLAGGED
+        db_session,
+        lineup_window_id,
+        team.id,
+        players,
+        valid=False,
+        status=LineupStatus.FLAGGED,
     )
 
     response = client.get(f"/v1/lineups/{lineup_id}")
@@ -217,8 +225,8 @@ def test_approve_a_lineup(client: TestClient, db_session: Session) -> None:
     team = _make_team(db_session)
     assert team.id is not None
     players = _seed_list(db_session, team.id)
-    slot_id = _slot(db_session, team.tournament_id)
-    lineup_id = _lineup(db_session, slot_id, team.id, players)
+    lineup_window_id = _window(db_session, team.tournament_id)
+    lineup_id = _lineup(db_session, lineup_window_id, team.id, players)
 
     response = client.post(f"/v1/lineups/{lineup_id}/approve")
     assert response.status_code == 200
@@ -230,8 +238,8 @@ def test_flag_a_lineup(client: TestClient, db_session: Session) -> None:
     team = _make_team(db_session)
     assert team.id is not None
     players = _seed_list(db_session, team.id)
-    slot_id = _slot(db_session, team.tournament_id)
-    lineup_id = _lineup(db_session, slot_id, team.id, players)
+    lineup_window_id = _window(db_session, team.tournament_id)
+    lineup_id = _lineup(db_session, lineup_window_id, team.id, players)
 
     response = client.post(f"/v1/lineups/{lineup_id}/flag")
     assert response.status_code == 200
@@ -245,9 +253,9 @@ def test_approve_a_superseded_lineup_is_409(
     team = _make_team(db_session)
     assert team.id is not None
     players = _seed_list(db_session, team.id)
-    slot_id = _slot(db_session, team.tournament_id)
+    lineup_window_id = _window(db_session, team.tournament_id)
     lineup_id = _lineup(
-        db_session, slot_id, team.id, players, status=LineupStatus.SUPERSEDED
+        db_session, lineup_window_id, team.id, players, status=LineupStatus.SUPERSEDED
     )
 
     response = client.post(f"/v1/lineups/{lineup_id}/approve")
@@ -259,8 +267,8 @@ def test_mark_copied_requires_approval(client: TestClient, db_session: Session) 
     team = _make_team(db_session)
     assert team.id is not None
     players = _seed_list(db_session, team.id)
-    slot_id = _slot(db_session, team.tournament_id)
-    lineup_id = _lineup(db_session, slot_id, team.id, players)
+    lineup_window_id = _window(db_session, team.tournament_id)
+    lineup_id = _lineup(db_session, lineup_window_id, team.id, players)
 
     response = client.post(f"/v1/lineups/{lineup_id}/copied")
     assert response.status_code == 409
@@ -271,8 +279,8 @@ def test_mark_copied_after_approval(client: TestClient, db_session: Session) -> 
     team = _make_team(db_session)
     assert team.id is not None
     players = _seed_list(db_session, team.id)
-    slot_id = _slot(db_session, team.tournament_id)
-    lineup_id = _lineup(db_session, slot_id, team.id, players)
+    lineup_window_id = _window(db_session, team.tournament_id)
+    lineup_id = _lineup(db_session, lineup_window_id, team.id, players)
 
     client.post(f"/v1/lineups/{lineup_id}/approve")
     response = client.post(f"/v1/lineups/{lineup_id}/copied")

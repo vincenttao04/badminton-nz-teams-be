@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 from sqlmodel import Session, col, select
 
 from app.models import LineupWindow, LineupWindowTeam, Team
-from app.models.enums import RoundSlotStatus
+from app.models.enums import LineupWindowStatus
 
 
 class LineupWindowNotFoundError(Exception):
@@ -37,9 +37,13 @@ def _ensure_cut_off(
     if closes_at is None:
         return
     if closes_at <= opens_at:
-        raise LineupWindowCutOffError("A slot's cut-off must fall after it opens.")
+        raise LineupWindowCutOffError(
+            "A Lineup Window's cut-off must fall after it opens."
+        )
     if closes_at <= now:
-        raise LineupWindowCutOffError("A slot's cut-off must be in the future.")
+        raise LineupWindowCutOffError(
+            "A Lineup Window's cut-off must be in the future."
+        )
 
 
 def is_closed(window: LineupWindow, now: datetime) -> bool:
@@ -48,8 +52,10 @@ def is_closed(window: LineupWindow, now: datetime) -> bool:
     return window.closes_at is not None and now >= window.closes_at
 
 
-def window_status(window: LineupWindow, now: datetime) -> RoundSlotStatus:
-    return RoundSlotStatus.CLOSED if is_closed(window, now) else RoundSlotStatus.OPEN
+def window_status(window: LineupWindow, now: datetime) -> LineupWindowStatus:
+    if is_closed(window, now):
+        return LineupWindowStatus.CLOSED
+    return LineupWindowStatus.OPEN
 
 
 def _replace_admitted_teams(
@@ -66,7 +72,7 @@ def _replace_admitted_teams(
         team = db.get(Team, team_id)
         if team is None or team.tournament_id != window.tournament_id:
             raise LineupWindowTeamError(
-                "Every admitted team must belong to the slot's tournament."
+                "Every admitted team must belong to the Lineup Window's tournament."
             )
     existing = db.exec(
         select(LineupWindowTeam).where(LineupWindowTeam.lineup_window_id == window.id)
@@ -165,11 +171,11 @@ def update_window(
     # A closed window is a record: only a reopen (a new cut-off) changes it.
     if is_closed(window, now) and closes_at is None and not close:
         raise LineupWindowClosedError(
-            "This round slot is closed. Reopen it to change it."
+            "This Lineup Window is closed. Reopen it to change it."
         )
     if close:
         if now < window.opens_at:
-            raise LineupWindowNotOpenError("This round slot has not opened yet.")
+            raise LineupWindowNotOpenError("This Lineup Window has not opened yet.")
         if not is_closed(window, now):
             window.closes_at = now
     if closes_at is not None:
@@ -193,7 +199,7 @@ def delete_window(db: Session, lineup_window_id: uuid.UUID) -> None:
     """
     window = get_window(db, lineup_window_id)
     if datetime.now(UTC) >= window.opens_at:
-        raise LineupWindowOpenedError("This round slot has already opened.")
+        raise LineupWindowOpenedError("This Lineup Window has already opened.")
     _replace_admitted_teams(db, window, [])
     db.flush()  # remove the admitted teams before the window they point to
     db.delete(window)
@@ -220,7 +226,7 @@ def closed_reason(window: LineupWindow, now: datetime) -> str | None:
 
     A window takes submissions from its opening time until it closes (R-23)."""
     if is_closed(window, now):
-        return "The round slot is closed."
+        return "The Lineup Window is closed."
     if now < window.opens_at:
-        return "The round slot is not open yet."
+        return "The Lineup Window is not open yet."
     return None
