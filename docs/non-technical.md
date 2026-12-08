@@ -10,7 +10,8 @@ Author: Vincent Tao.
 | --- | --- | --- |
 | 21 September 2026 | Vincent Tao | Problem Definition initial draft. |
 | 22 September 2026 | Vincent Tao | Requirements initial draft. |
-| 24 October 2026 | Vincent Tao | Rescoped around the Phase B first release. Added the unpredictable-draw characteristic; reorganised the requirements into 12 phase-grouped epics; removed the Tie Sheet and substitution stories; added round slots, access details, the seed, and the review-and-copy; re-triaged MoSCoW. |
+| 24 October 2026 | Vincent Tao | Rescoped around the Phase B first release. Added the unpredictable-draw characteristic; reorganised the requirements into 12 phase-grouped epics; removed the Tie Sheet and substitution stories; added Lineup Windows, access details, the seed, and the review-and-copy; re-triaged MoSCoW. |
+| 9 December 2026 | Vincent Tao | Renamed Round Slot to Lineup Window. |
 
 ---
 
@@ -239,50 +240,50 @@ As a Technical Official, I want to set up each team with its access details and 
 
 *Source: Solution Outline, Phased Delivery, seeded first release; Phase A, the later automated version.*
 
-### Epic 2: Round Slots
+### Epic 2: Lineup Windows
 
-#### US-40: Open and close a round slot
+#### US-40: Open and close a Lineup Window
 
 **Priority:** Must Have
 
-As a Technical Official, I want to open a round slot for a wave of Ties and close it at a cut-off time, so that teams submit their lineups within a controlled window.
+As a Technical Official, I want to open a Lineup Window for a wave of Ties and close it at a cut-off time, so that teams submit their lineups within a controlled period.
 
 **Acceptance criteria**
 
-- Given a wave of Ties is known, I can open a round slot, and teams can submit their lineups while it is open.
-- Given that a round slot is open, it closes automatically at its cut-off, and I can close it earlier; after it closes the system accepts no further submissions.
-- Given a slot closes, each team's latest lineup and its check on submission are the record.
-- Given I open a round slot, I can add an optional one-line description, which teams also see.
-- Given a round slot has not opened yet, I can delete it.
+- Given a wave of Ties is known, I can open a Lineup Window, and teams can submit their lineups while it is open.
+- Given that a Lineup Window is open, it closes automatically at its cut-off, and I can close it earlier; after it closes the system accepts no further submissions.
+- Given a Lineup Window closes, each team's latest lineup and its check on submission are the record.
+- Given I open a Lineup Window, I can add an optional one-line description, which teams also see.
+- Given a Lineup Window has not opened yet, I can delete it.
 
-*Source: Solution Outline, Phase B, round slot; Problem Definition, Operational Characteristics, unpredictable draw.*
+*Source: Solution Outline, Phase B, Lineup Window; Problem Definition, Operational Characteristics, unpredictable draw.*
 
-#### US-41: Choose which teams a round slot is open to
+#### US-41: Choose which teams a Lineup Window is open to
 
 **Priority:** Should Have
 
-As a Technical Official, I want to choose which teams can submit to a round slot, so that only the teams actually playing that round can submit.
+As a Technical Official, I want to choose which teams can submit to a Lineup Window, so that only the teams actually playing that round can submit.
 
 **Acceptance criteria**
 
-- Given that I open a round slot, I can select the teams that may submit or deselect the teams that are not playing.
-- Given that a team is not selected, it cannot submit to that slot.
-- Given the later stages where some teams do not play, only the selected teams appear in the slot, with the tournament's other teams listed apart.
+- Given that I open a Lineup Window, I can select the teams that may submit or deselect the teams that are not playing.
+- Given that a team is not selected, it cannot submit to that Lineup Window.
+- Given the later stages where some teams do not play, only the selected teams appear in the Lineup Window, with the tournament's other teams listed apart.
 - Given a team is removed after submitting, its lineup stays visible, marked not admitted.
 
 *Source: Problem Definition, Operational Characteristics, some teams may not play; Solution Outline, Phased Delivery.*
 
-#### US-42: Reopen or extend a round slot
+#### US-42: Reopen or extend a Lineup Window
 
 **Priority:** Should Have
 
-As a Technical Official, I want to reopen a closed slot for specific teams or extend its cut-off, so that teams are not shut out when a Tie runs late or a deadline is missed.
+As a Technical Official, I want to reopen a closed Lineup Window for specific teams or extend its cut-off, so that teams are not shut out when a Tie runs late or a deadline is missed.
 
 **Acceptance criteria**
 
-- Given that a round slot has closed, I can reopen it with a new cut-off and choose which teams may submit.
-- Given a round slot has closed, nothing about it changes unless it is reopened.
-- Given a round slot is open, I can extend its cut-off when earlier Ties run late.
+- Given that a Lineup Window has closed, I can reopen it with a new cut-off and choose which teams may submit.
+- Given a Lineup Window has closed, nothing about it changes unless it is reopened.
+- Given a Lineup Window is open, I can extend its cut-off when earlier Ties run late.
 - Given a reopen or an extension, the system records who did it and when.
 
 *Source: Problem Definition, Operational Characteristics, Ties overrun; Solution Outline, Phase B.*
@@ -324,24 +325,24 @@ As a Team Manager, I want to submit our Tie Lineup for the current round, so tha
 
 **Acceptance criteria**
 
-- Given that the round slot is open, when I submit the lineup, the system records it with a timestamp.
-- Given the slot is open, I can resubmit as often as needed, and the latest submission is the one in effect.
+- Given that the Lineup Window is open, when I submit the lineup, the system records it with a timestamp.
+- Given the Lineup Window is open, I can resubmit as often as needed, and the latest submission is the one in effect.
 - Given my lineup has not changed since my last submission, I cannot submit it again, and a repeated submission creates no new version.
-- Given that the slot has closed, the system no longer accepts further submissions.
+- Given that the Lineup Window has closed, the system no longer accepts further submissions.
 
-*Source: Solution Outline, Phase B (round slot); Problem Definition, Operational Characteristics.*
+*Source: Solution Outline, Phase B (Lineup Window); Problem Definition, Operational Characteristics.*
 
 ### Epic 4: Lineup Checking and Handoff
 
-#### US-17: View submissions in the open round slot
+#### US-17: View submissions in the open Lineup Window
 
 **Priority:** Must Have
 
-As a Technical Official, I want to see which teams in the open round slot have submitted and which are still outstanding, so I can manage my checks while Ties run in parallel.
+As a Technical Official, I want to see which teams in the open Lineup Window have submitted and which are still outstanding, so I can manage my checks while Ties run in parallel.
 
 **Acceptance criteria**
 
-- Given an open round slot, the system shows which playing teams have submitted and which are still outstanding.
+- Given an open Lineup Window, the system shows which playing teams have submitted and which are still outstanding.
 - Given a submitted lineup, I can see the team, its latest submission, and the time.
 
 *Source: Solution Outline, Phase B; Problem Definition, Operational Characteristics, parallel Ties.*
@@ -366,14 +367,14 @@ As a Technical Official, I want the system to check each Tie Lineup against the 
 
 **Priority:** Must Have
 
-As a Technical Official, I want a single dashboard for a tournament, so that I can see its round slots and lineup submissions in one place while it runs.
+As a Technical Official, I want a single dashboard for a tournament, so that I can see its Lineup Windows and lineup submissions in one place while it runs.
 
 **Acceptance criteria**
 
-- Given a tournament, I can see its round slots and whether each is open or closed.
-- Given an open slot, I can see which teams have submitted and which are outstanding, with each lineup's check result.
-- Given that Ties run in parallel, the dashboard shows the current state across the slot at once.
-- Given an open slot, the dashboard refreshes every 30 seconds, shows when it last updated, and I can refresh it myself.
+- Given a tournament, I can see its Lineup Windows and whether each is open or closed.
+- Given an open Lineup Window, I can see which teams have submitted and which are outstanding, with each lineup's check result.
+- Given that Ties run in parallel, the dashboard shows the current state across the Lineup Window at once.
+- Given an open Lineup Window, the dashboard refreshes every 30 seconds, shows when it last updated, and I can refresh it myself.
 
 *Source: Solution Outline, Phase B; Problem Definition, Operational Characteristics, parallel Ties.*
 
@@ -620,14 +621,14 @@ As a Team Manager, I want to be notified when our lineup is approved or flagged 
 
 **Priority:** Could Have
 
-As a Team Manager, I want to be reminded as a round slot's cut-off approaches, so that I do not miss it.
+As a Team Manager, I want to be reminded as a Lineup Window's cut-off approaches, so that I do not miss it.
 
 **Acceptance criteria**
 
-- Given that a round slot's cut-off is approaching, the system reminds me before it closes.
-- Given that I have already submitted for that slot, I do not receive a reminder for it.
+- Given that a Lineup Window's cut-off is approaching, the system reminds me before it closes.
+- Given that I have already submitted for that Lineup Window, I do not receive a reminder for it.
 
-*Source: Problem Statement, time pressure; US-16 (slot cut-off).*
+*Source: Problem Statement, time pressure; US-16 (Lineup Window cut-off).*
 
 #### US-38: Notifications to officials
 
@@ -639,22 +640,22 @@ As a Technical Official, I want to be notified when something needs my attention
 
 - Given that a team submits a Tie Lineup, the relevant official is notified.
 - Given a lineup is flagged by the check, the relevant official is notified.
-- Given a notification, it identifies the team, the slot, and what needs attention.
+- Given a notification, it identifies the team, the Lineup Window, and what needs attention.
 
 *Source: Complements US-22 (team notifications); Operational requirement, time pressure.*
 
-#### US-45: Notify teams when a round slot opens
+#### US-45: Notify teams when a Lineup Window opens
 
 **Priority:** Should Have
 
-As a Team Manager, I want to be notified when our round slot opens, so that I know to submit our lineup.
+As a Team Manager, I want to be notified when our Lineup Window opens, so that I know to submit our lineup.
 
 **Acceptance criteria**
 
-- Given that the official opens a slot in our team, the system notifies us that it is open.
-- Given the notification, it says which round it is and when the slot closes.
+- Given that the official opens a Lineup Window in our team, the system notifies us that it is open.
+- Given the notification, it says which round it is and when the Lineup Window closes.
 
-*Source: Solution Outline, Phase B, the slot is the signal to submit; Problem Statement, time pressure.*
+*Source: Solution Outline, Phase B, the Lineup Window is the signal to submit; Problem Statement, time pressure.*
 
 #### US-46: Receive notifications by email and text
 
@@ -665,7 +666,7 @@ As a user, I want to receive notifications via email, text, and in-app, so that 
 **Acceptance criteria**
 
 - Given that my contact details are set, the system can send notifications by email and text.
-- Given a notification such as a slot opening, a cut-off approaching, or an outcome, I receive it on my chosen channels.
+- Given a notification such as a Lineup Window opening, a cut-off approaching, or an outcome, I receive it on my chosen channels.
 
 *Source: Problem Statement, time pressure; complements US-22, US-37, US-38, US-45.*
 
@@ -826,9 +827,9 @@ As a user, I want each lineup to clearly show its current status, so that I alwa
 
 - **Speed.** Checking a Tie Lineup returns a result in seconds, so it fits inside the one to two-hour pre-Tie window.
 - **Concurrency.** The system handles many Ties at once and tournaments in different phases at the same time.
-- **Flexible submission windows.** Submissions are gated by round slots an official opens and closes. The official can extend a slot's cut-off or reopen it for specific teams when a Tie overruns, so overruns do not block later Ties.
+- **Flexible submission windows.** Submissions are gated by Lineup Windows an official opens and closes. The official can extend a Lineup Window's cut-off or reopen it for specific teams when a Tie overruns, so overruns do not block later Ties.
 - **No integration.** The system works alongside Tournament Software, which has no API. Officials copy approved lineups across by hand.
-- **Audit trail.** Every submission, check, approval, round slot change, copy into Tournament Software, protest, and administrator action is recorded with who did it and when.
+- **Audit trail.** Every submission, check, approval, Lineup Window change, copy into Tournament Software, protest, and administrator action is recorded with who did it and when.
 - **Access control.** Each role sees and does only what its role allows.
 - **Security.** Each person signs in to their own account, or each team with its access details, and credentials are protected in storage and in transit.
 - **Privacy.** Player data is protected and used only for this process, in line with applicable privacy law such as the New Zealand Privacy Act 2020.
