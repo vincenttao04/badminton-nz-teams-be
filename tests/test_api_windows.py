@@ -92,6 +92,23 @@ def test_open_rejects_a_cut_off_before_it_opens(
     assert response.status_code == 422
 
 
+def test_open_rejects_a_cut_off_at_the_opening_time(
+    client: TestClient, db_session: Session
+) -> None:
+    login_official(client, db_session)
+    tournament_id = _create_tournament(client)
+    response = client.post(
+        f"/v1/tournaments/{tournament_id}/windows",
+        json={"opens_at": _OPENS_AT.isoformat(), "closes_at": _OPENS_AT.isoformat()},
+    )
+    # A window that closes as it opens could never take a lineup.
+    assert response.status_code == 422
+    assert (
+        response.json()["detail"]
+        == "A Lineup Window's cut-off must fall after it opens."
+    )
+
+
 def test_open_on_a_missing_tournament_is_404(
     client: TestClient, db_session: Session
 ) -> None:
