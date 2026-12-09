@@ -2,9 +2,9 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 from fastapi.testclient import TestClient
-from sqlmodel import Session
+from sqlmodel import Session, select
 
-from app.models import LineupWindow
+from app.models import LineupWindow, LineupWindowTeam, Team
 from tests.factories import login_official, login_plain, make_team
 
 # Tomorrow, so a cut-off set from these is always in the future.
@@ -127,6 +127,29 @@ def test_list_returns_a_tournaments_windows(
     response = client.get(f"/v1/tournaments/{tournament_id}/windows")
     assert response.status_code == 200
     assert len(response.json()) == 2
+
+
+def test_list_returns_windows_in_opening_order(
+    client: TestClient, db_session: Session
+) -> None:
+    # Lineup Windows are numbered in this order, so one set up last but
+    # opening first must come first.
+    login_official(client, db_session)
+    tournament_id = _create_tournament(client)
+    hour = timedelta(hours=1)
+    third = _open_window(
+        client, tournament_id, opens_at=(_OPENS_AT + 2 * hour).isoformat()
+    )
+    first = _open_window(client, tournament_id, opens_at=_OPENS_AT.isoformat())
+    second = _open_window(
+        client, tournament_id, opens_at=(_OPENS_AT + hour).isoformat()
+    )
+    response = client.get(f"/v1/tournaments/{tournament_id}/windows")
+    assert [window["id"] for window in response.json()] == [
+        first["id"],
+        second["id"],
+        third["id"],
+    ]
 
 
 def test_list_on_a_missing_tournament_is_404(
@@ -448,6 +471,9 @@ def test_delete_a_window_that_has_not_opened(
     response = client.delete(f"/v1/windows/{window['id']}")
     assert response.status_code == 204
     assert client.get(f"/v1/windows/{window['id']}").status_code == 404
+    # Its admitted-team rows go with it; the team itself stays.
+    assert db_session.exec(select(LineupWindowTeam)).all() == []
+    assert db_session.get(Team, uuid.UUID(team_id)) is not None
 
 
 def test_deleting_an_opened_window_is_409(

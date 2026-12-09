@@ -160,6 +160,24 @@ def test_context_requires_a_team_session(client: TestClient) -> None:
     assert response.status_code == 401
 
 
+def test_a_teams_window_numbers_follow_opening_order(
+    client: TestClient, db_session: Session
+) -> None:
+    team = make_standard_team(db_session)
+    now = datetime.now(UTC)
+    tournament_id = team.tournament_id
+    # Set up out of opening order; teams must see the numbers officials see.
+    later = make_window(db_session, tournament_id, opens_at=now - timedelta(hours=1))
+    earlier = make_window(db_session, tournament_id, opens_at=now - timedelta(hours=2))
+    login_team(client, team)
+
+    windows = client.get("/v1/lineup/windows").json()["windows"]
+    assert [(w["id"], w["number"]) for w in windows] == [
+        (str(earlier), 1),
+        (str(later), 2),
+    ]
+
+
 def test_windows_list_only_windows_open_to_the_team_now(
     client: TestClient, db_session: Session
 ) -> None:

@@ -1,12 +1,11 @@
 import uuid
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi.testclient import TestClient
 from sqlmodel import Session
 
-from app.models import (
-    LineupWindowTeam,
-)
+from app.models import LineupWindowTeam
 from tests.factories import (
     add_lineup,
     login_official,
@@ -99,17 +98,45 @@ def test_dashboard_lists_windows_with_submissions(
     tournament_id = make_tournament(db_session)
     team_a = make_team(db_session, tournament_id, name="Alpha").id
     assert team_a is not None
-    window_one = make_window(db_session, tournament_id)
-    window_two = make_window(db_session, tournament_id)
-    add_lineup(db_session, window_one, team_a)
+    now = datetime.now(UTC)
+    # Set up out of opening order: the dashboard, and so each window's
+    # number, follows when a window opens, not when it was set up.
+    window_two = make_window(
+        db_session, tournament_id, opens_at=now - timedelta(hours=1)
+    )
+    window_one = make_window(
+        db_session, tournament_id, opens_at=now - timedelta(hours=2)
+    )
+    lineup_id = add_lineup(db_session, window_one, team_a)
 
     response = client.get(f"/v1/tournaments/{tournament_id}/dashboard")
     assert response.status_code == 200
     body = response.json()
-    assert len(body["windows"]) == 2
-    windows_by_id = {window["id"]: window for window in body["windows"]}
-    assert windows_by_id[str(window_one)]["submissions"][0]["submitted"] is True
-    assert windows_by_id[str(window_two)]["submissions"][0]["submitted"] is False
+    assert body["tournament_id"] == str(tournament_id)
+    first, second = body["windows"]
+    assert first["id"] == str(window_one)
+    assert second["id"] == str(window_two)
+    assert first["status"] == "open"
+    assert first["description"] is None
+    assert first["closes_at"] is None
+    assert datetime.fromisoformat(first["opens_at"]) == now - timedelta(hours=2)
+
+    (submitted,) = first["submissions"]
+    assert submitted["team_id"] == str(team_a)
+    assert submitted["team_name"] == "Alpha"
+    assert submitted["admitted"] is True
+    assert submitted["submitted"] is True
+    assert submitted["lineup_id"] == str(lineup_id)
+    assert submitted["version"] == 1
+    assert submitted["lineup_status"] == "submitted"
+    assert submitted["submitted_at"] is not None
+
+    (outstanding,) = second["submissions"]
+    assert outstanding["submitted"] is False
+    assert outstanding["lineup_id"] is None
+    assert outstanding["version"] is None
+    assert outstanding["lineup_status"] is None
+    assert outstanding["submitted_at"] is None
 
 
 def test_window_submissions_requires_authentication(client: TestClient) -> None:
