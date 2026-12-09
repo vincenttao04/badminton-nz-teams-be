@@ -268,9 +268,11 @@ As a Technical Official, I want to choose which teams can submit to a Lineup Win
 **Acceptance criteria**
 
 - Given that I open a Lineup Window, I can select the teams that may submit or deselect the teams that are not playing.
+- Given that I open a Lineup Window or change its teams, when I choose no teams, then it is rejected.
 - Given that a team is not selected, it cannot submit to that Lineup Window.
 - Given the later stages where some teams do not play, only the selected teams appear in the Lineup Window, with the tournament's other teams listed apart.
 - Given a team is removed after submitting, its lineup stays visible, marked not admitted.
+- Given a team is added to the tournament later, it is not admitted to existing Lineup Windows.
 
 *Source: Problem Definition, Operational Characteristics, some teams may not play; Solution Outline, Phased Delivery.*
 

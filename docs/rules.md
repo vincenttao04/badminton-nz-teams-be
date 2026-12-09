@@ -31,7 +31,7 @@ The Tie Format gives a count of Matches per Event, and a Tie Lineup fills one en
 | --- | --- | --- |
 | R-23 | A Tie Lineup can be submitted only while its Lineup Window is open, from its opening time until its cut-off. A Lineup Window closes automatically at its cut-off; closing it early sets the cut-off to that moment. Once closed, submission is blocked. | Automatic (state) |
 | R-24 | Every Lineup Window has an opening time and a cut-off, both set by a Technical Official when opening it; the cut-off must fall after the opening time and in the future. The official may extend the cut-off, or reopen a closed Lineup Window for chosen teams with a new cut-off in the future. A closed Lineup Window changes only by being reopened. A Lineup Window that has not opened can be deleted; once opened it can only be closed. | Automatic (state) |
-| R-25 | A Lineup Window may be limited to specific teams; a team not included in the Lineup Window cannot submit to it. | Automatic |
+| R-25 | A Lineup Window admits only the teams a Technical Official chooses, at least one, when opening it or changing its teams; a team not admitted cannot submit to it. A team added to the tournament later is not admitted to existing Lineup Windows. | Automatic |
 
 ## Submission and versioning (both phases)
 

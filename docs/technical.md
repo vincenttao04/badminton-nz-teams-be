@@ -174,7 +174,7 @@ erDiagram
     User ||--o| Team : "coaches"
     User ||--o| Team : "manages"
     User ||--o{ RoleAssignment : "has"
-    LineupWindow ||--o{ LineupWindowTeam : "admits"
+    LineupWindow ||--|{ LineupWindowTeam : "admits"
     Team ||--o{ LineupWindowTeam : "in"
     LineupWindow ||--o{ TieLineup : "collects"
     Team ||--o{ TieLineup : "submits"
@@ -294,7 +294,7 @@ erDiagram
 
 The attribute types above are indicative; the concrete types (including whether identifiers are integer or UUID) are decided in the SQLModel models and the migration.
 
-- **No matchup is stored.** There is no Tie entity: the Lineup Window is the submission window, and a Tie Lineup belongs to a Lineup Window and a Team. A Lineup Window can be limited to specific teams through LineupWindowTeam, which backs the selective-gating stories (US-41, US-42); a Lineup Window with no LineupWindowTeam rows admits every team.
+- **No matchup is stored.** There is no Tie entity: the Lineup Window is the submission window, and a Tie Lineup belongs to a Lineup Window and a Team. A Lineup Window can be limited to specific teams through LineupWindowTeam, which backs the selective-gating stories (US-41, US-42). Every Lineup Window lists the teams it admits, at least one; a team without a row cannot submit, so a team added to the tournament later is not admitted.
 - **A list or lineup's ordered contents are rows.** ListEntry and LineupEntry hold the players and pairs at each event and position; a `partner_id` marks a Doubles or Mixed pair (null for Singles). `justification` on ListEntry records a Doubles or Mixed deviation (Phase A).
 - **An event is one of five disciplines:** Men's Singles, Women's Singles, Men's Doubles, Women's Doubles, and Mixed Doubles. `Tournament.tie_format` is structured (a count of Matches per event, in any combination) rather than a plain string, and a Tie Lineup fills one entry per (event, position) slot the format defines.
 - **Team composition is Phase A.** `Player.sex`, the optional `Tournament.min_male`, `max_male`, `min_female` and `max_female` limits, and the per-event `PlayerPoints.event` support the roster rules built in Phase A (a player is listed only in events for their sex, a Mixed pair is one male and one female, and the roster respects the tournament's male and female limits; see [rules.md](rules.md)). Phase B inherits correct entries from the Approved Team List and does not check sex.
@@ -427,6 +427,7 @@ Failing check (a Phase B example):
 - Submission conflicts and submissions to a closed Lineup Window return `409 Conflict`.
 - Submissions will carry an idempotency key, so a retry after an unclear result returns the original outcome rather than creating a second version. For now, an unchanged resubmission returns the current version with `200` (R-32).
 - Opening a Lineup Window without an opening time or a cut-off, or setting a cut-off that is not after the opening time or not in the future, returns `422 Unprocessable Content`.
+- Opening a Lineup Window without admitted teams, or changing its teams to none, returns `422 Unprocessable Content`.
 - Closing a Lineup Window that has not opened, deleting one that has, or changing a closed Lineup Window other than by reopening it returns `409 Conflict`.
 
 ## Frontend Architecture
