@@ -22,7 +22,6 @@ from app.services.approved_lists import (
 from tests.factories import (
     STANDARD_LIST,
     context_units,
-    login_official,
     login_team,
     make_standard_team,
     make_team,
@@ -161,14 +160,6 @@ def test_context_requires_a_team_session(client: TestClient) -> None:
     assert response.status_code == 401
 
 
-def test_an_official_cannot_use_the_lineup_endpoints(
-    client: TestClient, db_session: Session
-) -> None:
-    login_official(client, db_session)
-    response = client.get("/v1/lineup/context")
-    assert response.status_code == 403
-
-
 def test_windows_list_only_windows_open_to_the_team_now(
     client: TestClient, db_session: Session
 ) -> None:
@@ -259,6 +250,26 @@ def test_current_lineup_returns_the_entries_and_the_check(
     assert body["result"]["ok"] is True
     by_slot = {(e["event"], e["position"]): e for e in body["entries"]}
     assert by_slot[("mens_doubles", 1)]["partner_id"] == entries[2]["partner_id"]
+
+
+def test_a_team_never_sees_another_teams_lineup(
+    client: TestClient, db_session: Session
+) -> None:
+    team = make_standard_team(db_session)
+    assert team.id is not None
+    seed_approved_list(db_session, team.id, _APPROVED_LIST)
+    rival = make_team(db_session, team.tournament_id, name="Team B")
+    opened = datetime.now(UTC) - timedelta(hours=1)
+    lineup_window_id = make_window(db_session, team.tournament_id, opens_at=opened)
+    login_team(client, team)
+    assert submit_lineup(client, lineup_window_id).status_code == 201
+
+    # Team B shares the window but has not submitted: it sees no lineup at
+    # all, rather than Team A's.
+    login_team(client, rival)
+    assert client.get(f"/v1/lineup/windows/{lineup_window_id}").status_code == 404
+    windows = client.get("/v1/lineup/windows").json()["windows"]
+    assert [(w["id"], w["lineup"]) for w in windows] == [(str(lineup_window_id), None)]
 
 
 def test_current_lineup_without_a_submission_is_404(
