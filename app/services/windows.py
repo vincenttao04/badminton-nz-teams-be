@@ -123,7 +123,9 @@ def list_windows(db: Session, tournament_id: uuid.UUID) -> list[LineupWindow]:
     statement = (
         select(LineupWindow)
         .where(LineupWindow.tournament_id == tournament_id)
-        .order_by(col(LineupWindow.opens_at))
+        # Windows that open together keep the order they were set up in
+        # (ids are time-ordered), so their numbers never swap.
+        .order_by(col(LineupWindow.opens_at), col(LineupWindow.id))
     )
     return list(db.exec(statement).all())
 

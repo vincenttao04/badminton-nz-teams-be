@@ -152,6 +152,33 @@ def test_list_returns_windows_in_opening_order(
     ]
 
 
+def test_windows_that_open_together_are_numbered_in_the_order_they_were_set_up(
+    client: TestClient, db_session: Session
+) -> None:
+    # Ids are time-ordered, so the lower id was set up first. Storing the
+    # later one first makes the database's own row order disagree, so only an
+    # explicit tie-break gives the right order, on every page that numbers them.
+    login_official(client, db_session)
+    tournament_id = _create_tournament(client)
+    set_up_first = uuid.UUID("01900000-0000-7000-8000-000000000001")
+    set_up_second = uuid.UUID("01900000-0000-7000-8000-000000000002")
+    for lineup_window_id in (set_up_second, set_up_first):
+        db_session.add(
+            LineupWindow(
+                id=lineup_window_id,
+                tournament_id=uuid.UUID(tournament_id),
+                opens_at=_OPENS_AT,
+            )
+        )
+        db_session.commit()
+    expected = [str(set_up_first), str(set_up_second)]
+
+    windows = client.get(f"/v1/tournaments/{tournament_id}/windows").json()
+    assert [window["id"] for window in windows] == expected
+    dashboard = client.get(f"/v1/tournaments/{tournament_id}/dashboard").json()
+    assert [window["id"] for window in dashboard["windows"]] == expected
+
+
 def test_list_on_a_missing_tournament_is_404(
     client: TestClient, db_session: Session
 ) -> None:
