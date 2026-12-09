@@ -1,13 +1,22 @@
-"""R-23: a Lineup Window takes lineups from its opening time until its cut-off.
+"""R-23: a Lineup Window takes lineups from its opening time until its cut-off,
+which must fall after it opens and lie in the future.
 
 Pure checks with fixed times, so each boundary instant is tested exactly."""
 
 import uuid
 from datetime import UTC, datetime, timedelta
 
+import pytest
+
 from app.models import LineupWindow
 from app.models.enums import LineupWindowStatus
-from app.services.windows import closed_reason, is_closed, window_status
+from app.services.windows import (
+    LineupWindowCutOffError,
+    closed_reason,
+    ensure_cut_off,
+    is_closed,
+    window_status,
+)
 
 OPENS_AT = datetime(2026, 12, 9, 9, 0, tzinfo=UTC)
 CLOSES_AT = datetime(2026, 12, 9, 10, 0, tzinfo=UTC)
@@ -66,3 +75,29 @@ def test_a_window_without_a_cut_off_never_closes() -> None:
     assert closed_reason(window, far_future) is None
     assert not is_closed(window, far_future)
     assert window_status(window, far_future) == LineupWindowStatus.OPEN
+
+
+# Setting a cut-off
+
+
+def test_a_cut_off_at_the_current_time_is_rejected() -> None:
+    now = OPENS_AT + timedelta(minutes=30)
+    with pytest.raises(LineupWindowCutOffError, match="must be in the future"):
+        ensure_cut_off(OPENS_AT, now, now)
+
+
+def test_a_cut_off_just_after_the_current_time_is_accepted() -> None:
+    now = OPENS_AT + timedelta(minutes=30)
+    ensure_cut_off(OPENS_AT, now + TICK, now)
+
+
+def test_a_cut_off_at_the_opening_time_is_rejected() -> None:
+    # Checked before opening, so the cut-off is still in the future.
+    now = OPENS_AT - timedelta(hours=1)
+    with pytest.raises(LineupWindowCutOffError, match="must fall after it opens"):
+        ensure_cut_off(OPENS_AT, OPENS_AT, now)
+
+
+def test_a_cut_off_just_after_the_opening_time_is_accepted() -> None:
+    now = OPENS_AT - timedelta(hours=1)
+    ensure_cut_off(OPENS_AT, OPENS_AT + TICK, now)

@@ -31,9 +31,10 @@ class LineupWindowTeamError(Exception):
     """Raised when an admitted team does not belong to the window's tournament."""
 
 
-def _ensure_cut_off(
+def ensure_cut_off(
     opens_at: datetime, closes_at: datetime | None, now: datetime
 ) -> None:
+    """Reject a cut-off that is not after the opening time or not in the future."""
     if closes_at is None:
         return
     if closes_at <= opens_at:
@@ -102,7 +103,7 @@ def open_window(
     """
     now = datetime.now(UTC)
     opened_at = opens_at or now
-    _ensure_cut_off(opened_at, closes_at, now)
+    ensure_cut_off(opened_at, closes_at, now)
     window = LineupWindow(
         tournament_id=tournament_id,
         description=description or None,
@@ -181,7 +182,7 @@ def update_window(
         if not is_closed(window, now):
             window.closes_at = now
     if closes_at is not None:
-        _ensure_cut_off(window.opens_at, closes_at, now)
+        ensure_cut_off(window.opens_at, closes_at, now)
         window.closes_at = closes_at
     if team_ids is not None:
         _replace_admitted_teams(db, window, team_ids)
