@@ -90,7 +90,7 @@ class TeamLineupWindowResponse(BaseModel):
     # number them.
     number: int
     opens_at: datetime
-    closes_at: datetime | None
+    closes_at: datetime
     lineup: TeamLineupSummary | None
 
 

@@ -103,15 +103,16 @@ def test_a_team_cannot_close_its_own_window(
     client: TestClient, db_session: Session
 ) -> None:
     records = _records(db_session)
+    window = db_session.get(LineupWindow, records.lineup_window_id)
+    assert window is not None
+    cut_off = window.closes_at
     login_team(client, records.team)
     response = client.patch(
         f"/v1/windows/{records.lineup_window_id}", json={"status": "closed"}
     )
     assert response.status_code == 403
-    window = db_session.get(LineupWindow, records.lineup_window_id)
-    assert window is not None
     db_session.refresh(window)
-    assert window.closes_at is None
+    assert window.closes_at == cut_off
 
 
 def test_a_team_cannot_approve_its_own_lineup(

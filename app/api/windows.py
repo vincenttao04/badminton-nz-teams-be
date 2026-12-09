@@ -36,8 +36,8 @@ Description = Annotated[str, StringConstraints(strip_whitespace=True, max_length
 
 class LineupWindowOpen(BaseModel):
     description: Description | None = None
-    opens_at: AwareDatetime | None = None
-    closes_at: AwareDatetime | None = None
+    opens_at: AwareDatetime
+    closes_at: AwareDatetime
     team_ids: list[uuid.UUID] | None = None
 
 
@@ -57,7 +57,7 @@ class LineupWindowResponse(BaseModel):
     description: str | None
     status: LineupWindowStatus
     opens_at: datetime
-    closes_at: datetime | None
+    closes_at: datetime
     created_at: datetime
     updated_at: datetime
 

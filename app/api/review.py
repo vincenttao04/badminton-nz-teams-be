@@ -59,7 +59,7 @@ class DashboardLineupWindow(BaseModel):
     description: str | None
     status: LineupWindowStatus
     opens_at: datetime
-    closes_at: datetime | None
+    closes_at: datetime
     submissions: list[SubmissionSummary]
 
 

@@ -105,7 +105,10 @@ def test_dashboard_lists_windows_with_submissions(
         db_session, tournament_id, opens_at=now - timedelta(hours=1)
     )
     window_one = make_window(
-        db_session, tournament_id, opens_at=now - timedelta(hours=2)
+        db_session,
+        tournament_id,
+        opens_at=now - timedelta(hours=2),
+        closes_at=now + timedelta(hours=1),
     )
     lineup_id = add_lineup(db_session, window_one, team_a)
 
@@ -118,8 +121,8 @@ def test_dashboard_lists_windows_with_submissions(
     assert second["id"] == str(window_two)
     assert first["status"] == "open"
     assert first["description"] is None
-    assert first["closes_at"] is None
     assert datetime.fromisoformat(first["opens_at"]) == now - timedelta(hours=2)
+    assert datetime.fromisoformat(first["closes_at"]) == now + timedelta(hours=1)
 
     (submitted,) = first["submissions"]
     assert submitted["team_id"] == str(team_a)

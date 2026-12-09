@@ -157,12 +157,14 @@ def make_window(
     closes_at: datetime | None = None,
     admit: Iterable[uuid.UUID] = (),
 ) -> uuid.UUID:
-    """A Lineup Window, open from now unless ``opens_at`` is given. With
-    ``admit`` it admits only those teams; without, it admits every team."""
+    """A Lineup Window, open from now unless ``opens_at`` is given, with a
+    cut-off a day after it opens unless ``closes_at`` is given. With ``admit``
+    it admits only those teams; without, it admits every team."""
+    opened_at = opens_at or datetime.now(UTC)
     window = LineupWindow(
         tournament_id=tournament_id,
-        opens_at=opens_at or datetime.now(UTC),
-        closes_at=closes_at,
+        opens_at=opened_at,
+        closes_at=closes_at or opened_at + timedelta(days=1),
     )
     db.add(window)
     db.commit()

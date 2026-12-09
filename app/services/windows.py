@@ -31,12 +31,8 @@ class LineupWindowTeamError(Exception):
     """Raised when an admitted team does not belong to the window's tournament."""
 
 
-def ensure_cut_off(
-    opens_at: datetime, closes_at: datetime | None, now: datetime
-) -> None:
+def ensure_cut_off(opens_at: datetime, closes_at: datetime, now: datetime) -> None:
     """Reject a cut-off that is not after the opening time or not in the future."""
-    if closes_at is None:
-        return
     if closes_at <= opens_at:
         raise LineupWindowCutOffError(
             "A Lineup Window's cut-off must fall after it opens."
@@ -50,7 +46,7 @@ def ensure_cut_off(
 def is_closed(window: LineupWindow, now: datetime) -> bool:
     """Whether a window has closed: its cut-off has passed (R-23). Closing a
     window early sets its cut-off to that moment, so the cut-off alone decides."""
-    return window.closes_at is not None and now >= window.closes_at
+    return now >= window.closes_at
 
 
 def window_status(window: LineupWindow, now: datetime) -> LineupWindowStatus:
@@ -88,26 +84,23 @@ def open_window(
     db: Session,
     *,
     tournament_id: uuid.UUID,
+    opens_at: datetime,
+    closes_at: datetime,
     description: str | None = None,
-    opens_at: datetime | None = None,
-    closes_at: datetime | None = None,
     team_ids: list[uuid.UUID] | None = None,
 ) -> LineupWindow:
     """Open a Lineup Window so its tournament's teams can submit lineups.
 
-    An empty description is stored as none. Opens now unless a time is given; an
-    optional cut-off can be set here or added later by extending the window.
-    Without one, the window stays open until an official closes it. Passing
+    Every window has an opening time and a cut-off after it, which can be
+    extended later. An empty description is stored as none. Passing
     ``team_ids`` admits only those teams; omitting it admits every team in the
     tournament.
     """
-    now = datetime.now(UTC)
-    opened_at = opens_at or now
-    ensure_cut_off(opened_at, closes_at, now)
+    ensure_cut_off(opens_at, closes_at, datetime.now(UTC))
     window = LineupWindow(
         tournament_id=tournament_id,
         description=description or None,
-        opens_at=opened_at,
+        opens_at=opens_at,
         closes_at=closes_at,
     )
     db.add(window)

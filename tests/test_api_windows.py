@@ -1,6 +1,7 @@
 import uuid
 from datetime import UTC, datetime, timedelta
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlmodel import Session, select
 
@@ -33,6 +34,12 @@ def _create_tournament(client: TestClient) -> str:
 def _open_window(
     client: TestClient, tournament_id: str, **body: object
 ) -> dict[str, object]:
+    """Open a window, from now unless ``opens_at`` is given, with a cut-off a
+    day after it opens unless ``closes_at`` is given."""
+    opens_at = str(body.setdefault("opens_at", datetime.now(UTC).isoformat()))
+    body.setdefault(
+        "closes_at", (datetime.fromisoformat(opens_at) + timedelta(days=1)).isoformat()
+    )
     response = client.post(f"/v1/tournaments/{tournament_id}/windows", json=body)
     assert response.status_code == 201, response.text
     window: dict[str, object] = response.json()
@@ -52,20 +59,7 @@ def test_open_without_the_official_role_is_forbidden(
     assert response.status_code == 403
 
 
-def test_open_a_window_defaults_to_open_now(
-    client: TestClient, db_session: Session
-) -> None:
-    login_official(client, db_session)
-    tournament_id = _create_tournament(client)
-    window = _open_window(client, tournament_id)
-    assert window["status"] == "open"
-    assert window["description"] is None
-    assert window["tournament_id"] == tournament_id
-    assert window["opens_at"] is not None
-    assert window["closes_at"] is None
-
-
-def test_open_a_window_with_a_cut_off(client: TestClient, db_session: Session) -> None:
+def test_open_a_window(client: TestClient, db_session: Session) -> None:
     login_official(client, db_session)
     tournament_id = _create_tournament(client)
     window = _open_window(
@@ -74,7 +68,37 @@ def test_open_a_window_with_a_cut_off(client: TestClient, db_session: Session) -
         opens_at=_OPENS_AT.isoformat(),
         closes_at=_CLOSES_AT.isoformat(),
     )
-    assert window["closes_at"] is not None
+    assert window["status"] == "open"
+    assert window["description"] is None
+    assert window["tournament_id"] == tournament_id
+    assert datetime.fromisoformat(str(window["opens_at"])) == _OPENS_AT
+    assert datetime.fromisoformat(str(window["closes_at"])) == _CLOSES_AT
+
+
+@pytest.mark.parametrize(
+    ("field", "body"),
+    [
+        ("opens_at", {"closes_at": _CLOSES_AT.isoformat()}),
+        ("closes_at", {"opens_at": _OPENS_AT.isoformat()}),
+        ("opens_at", {"opens_at": None, "closes_at": _CLOSES_AT.isoformat()}),
+        ("closes_at", {"opens_at": _OPENS_AT.isoformat(), "closes_at": None}),
+    ],
+    ids=[
+        "missing opening time",
+        "missing cut-off",
+        "empty opening time",
+        "empty cut-off",
+    ],
+)
+def test_open_requires_an_opening_time_and_a_cut_off(
+    client: TestClient, db_session: Session, field: str, body: dict[str, object]
+) -> None:
+    login_official(client, db_session)
+    tournament_id = _create_tournament(client)
+    response = client.post(f"/v1/tournaments/{tournament_id}/windows", json=body)
+    assert response.status_code == 422
+    assert [error["loc"] for error in response.json()["detail"]] == [["body", field]]
+    assert client.get(f"/v1/tournaments/{tournament_id}/windows").json() == []
 
 
 def test_open_rejects_a_cut_off_before_it_opens(
@@ -90,6 +114,10 @@ def test_open_rejects_a_cut_off_before_it_opens(
         },
     )
     assert response.status_code == 422
+    assert (
+        response.json()["detail"]
+        == "A Lineup Window's cut-off must fall after it opens."
+    )
 
 
 def test_open_rejects_a_cut_off_at_the_opening_time(
@@ -113,7 +141,10 @@ def test_open_on_a_missing_tournament_is_404(
     client: TestClient, db_session: Session
 ) -> None:
     login_official(client, db_session)
-    response = client.post(f"/v1/tournaments/{uuid.uuid4()}/windows", json={})
+    response = client.post(
+        f"/v1/tournaments/{uuid.uuid4()}/windows",
+        json={"opens_at": _OPENS_AT.isoformat(), "closes_at": _CLOSES_AT.isoformat()},
+    )
     assert response.status_code == 404
 
 
@@ -168,6 +199,7 @@ def test_windows_that_open_together_are_numbered_in_the_order_they_were_set_up(
                 id=lineup_window_id,
                 tournament_id=uuid.UUID(tournament_id),
                 opens_at=_OPENS_AT,
+                closes_at=_CLOSES_AT,
             )
         )
         db_session.commit()

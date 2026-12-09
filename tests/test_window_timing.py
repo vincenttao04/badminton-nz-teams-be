@@ -26,9 +26,9 @@ NOT_OPEN_YET = "The Lineup Window is not open yet."
 CLOSED = "The Lineup Window is closed."
 
 
-def _window(closes_at: datetime | None = CLOSES_AT) -> LineupWindow:
+def _window() -> LineupWindow:
     return LineupWindow(
-        tournament_id=uuid.uuid4(), opens_at=OPENS_AT, closes_at=closes_at
+        tournament_id=uuid.uuid4(), opens_at=OPENS_AT, closes_at=CLOSES_AT
     )
 
 
@@ -66,17 +66,6 @@ def test_the_window_stays_closed_after_the_cut_off() -> None:
     assert window_status(_window(), later) == LineupWindowStatus.CLOSED
 
 
-# No cut-off
-
-
-def test_a_window_without_a_cut_off_never_closes() -> None:
-    window = _window(closes_at=None)
-    far_future = OPENS_AT + timedelta(days=365)
-    assert closed_reason(window, far_future) is None
-    assert not is_closed(window, far_future)
-    assert window_status(window, far_future) == LineupWindowStatus.OPEN
-
-
 # Setting a cut-off
 
 
@@ -89,6 +78,12 @@ def test_a_cut_off_at_the_current_time_is_rejected() -> None:
 def test_a_cut_off_just_after_the_current_time_is_accepted() -> None:
     now = OPENS_AT + timedelta(minutes=30)
     ensure_cut_off(OPENS_AT, now + TICK, now)
+
+
+def test_a_cut_off_before_the_opening_time_is_rejected() -> None:
+    now = OPENS_AT - timedelta(hours=1)
+    with pytest.raises(LineupWindowCutOffError, match="must fall after it opens"):
+        ensure_cut_off(OPENS_AT, OPENS_AT - timedelta(minutes=1), now)
 
 
 def test_a_cut_off_at_the_opening_time_is_rejected() -> None:

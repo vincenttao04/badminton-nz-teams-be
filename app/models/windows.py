@@ -16,7 +16,7 @@ class LineupWindow(Base, table=True):
     tournament_id: uuid.UUID = Field(foreign_key="tournament.id", index=True)
     description: str | None = Field(default=None, max_length=100)
     opens_at: datetime = Field(sa_type=DateTime(timezone=True))
-    closes_at: datetime | None = Field(default=None, sa_type=DateTime(timezone=True))
+    closes_at: datetime = Field(sa_type=DateTime(timezone=True))
 
 
 class LineupWindowTeam(Base, table=True):
