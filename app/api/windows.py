@@ -3,7 +3,7 @@ from datetime import UTC, datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import AwareDatetime, BaseModel, ConfigDict, StringConstraints
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
 
 from app.api.deps import DbSession, get_current_session, require_roles
 from app.models import LineupWindow, Role
@@ -33,22 +33,26 @@ _require_session = Depends(get_current_session)
 # One line on what a window is for. Officials and teams both see it.
 Description = Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)]
 
+# The teams a window admits: at least one (R-25).
+TeamIds = Annotated[list[uuid.UUID], Field(min_length=1)]
+
 
 class LineupWindowOpen(BaseModel):
     description: Description | None = None
     opens_at: AwareDatetime
     closes_at: AwareDatetime
-    team_ids: list[uuid.UUID] | None = None
+    team_ids: TeamIds
 
 
 class LineupWindowUpdate(BaseModel):
     # "closed" closes the window now. A new closes_at extends an open window or
     # reopens a closed one. A description replaces the current one; an empty
-    # one (or null) removes it, and leaving it out keeps it.
+    # one (or null) removes it, and leaving it out keeps it. team_ids replaces
+    # the admitted teams; leaving it out (or null) keeps them.
     description: Description | None = None
     status: Literal[LineupWindowStatus.CLOSED] | None = None
     closes_at: AwareDatetime | None = None
-    team_ids: list[uuid.UUID] | None = None
+    team_ids: TeamIds | None = None
 
 
 class LineupWindowResponse(BaseModel):
@@ -70,9 +74,6 @@ class LineupWindowTeamMember(BaseModel):
 
 
 class LineupWindowTeamsResponse(BaseModel):
-    # admits_all is true when no teams are listed: the window admits every team
-    # in its tournament.
-    admits_all: bool
     teams: list[LineupWindowTeamMember]
 
 
@@ -158,7 +159,6 @@ def list_lineup_window_teams(
     except LineupWindowNotFoundError as exc:
         raise _window_not_found() from exc
     return LineupWindowTeamsResponse(
-        admits_all=not teams,
         teams=[LineupWindowTeamMember.model_validate(team) for team in teams],
     )
 

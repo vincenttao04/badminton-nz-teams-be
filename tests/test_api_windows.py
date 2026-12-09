@@ -31,11 +31,23 @@ def _create_tournament(client: TestClient) -> str:
     return str(response.json()["id"])
 
 
+def _team_ids(db_session: Session, tournament_id: str) -> list[str]:
+    """The ids of the tournament's teams, adding one if it has none."""
+    teams = db_session.exec(
+        select(Team).where(Team.tournament_id == uuid.UUID(tournament_id))
+    ).all()
+    if not teams:
+        teams = [make_team(db_session, uuid.UUID(tournament_id), name="Admitted")]
+    return [str(team.id) for team in teams]
+
+
 def _open_window(
-    client: TestClient, tournament_id: str, **body: object
+    client: TestClient, db_session: Session, tournament_id: str, **body: object
 ) -> dict[str, object]:
     """Open a window, from now unless ``opens_at`` is given, with a cut-off a
-    day after it opens unless ``closes_at`` is given."""
+    day after it opens unless ``closes_at`` is given, admitting every team in
+    the tournament unless ``team_ids`` is given."""
+    body.setdefault("team_ids", _team_ids(db_session, tournament_id))
     opens_at = str(body.setdefault("opens_at", datetime.now(UTC).isoformat()))
     body.setdefault(
         "closes_at", (datetime.fromisoformat(opens_at) + timedelta(days=1)).isoformat()
@@ -64,6 +76,7 @@ def test_open_a_window(client: TestClient, db_session: Session) -> None:
     tournament_id = _create_tournament(client)
     window = _open_window(
         client,
+        db_session,
         tournament_id,
         opens_at=_OPENS_AT.isoformat(),
         closes_at=_CLOSES_AT.isoformat(),
@@ -95,7 +108,10 @@ def test_open_requires_an_opening_time_and_a_cut_off(
 ) -> None:
     login_official(client, db_session)
     tournament_id = _create_tournament(client)
-    response = client.post(f"/v1/tournaments/{tournament_id}/windows", json=body)
+    response = client.post(
+        f"/v1/tournaments/{tournament_id}/windows",
+        json={**body, "team_ids": _team_ids(db_session, tournament_id)},
+    )
     assert response.status_code == 422
     assert [error["loc"] for error in response.json()["detail"]] == [["body", field]]
     assert client.get(f"/v1/tournaments/{tournament_id}/windows").json() == []
@@ -111,6 +127,7 @@ def test_open_rejects_a_cut_off_before_it_opens(
         json={
             "opens_at": _OPENS_AT.isoformat(),
             "closes_at": (_OPENS_AT - timedelta(minutes=1)).isoformat(),
+            "team_ids": _team_ids(db_session, tournament_id),
         },
     )
     assert response.status_code == 422
@@ -127,7 +144,11 @@ def test_open_rejects_a_cut_off_at_the_opening_time(
     tournament_id = _create_tournament(client)
     response = client.post(
         f"/v1/tournaments/{tournament_id}/windows",
-        json={"opens_at": _OPENS_AT.isoformat(), "closes_at": _OPENS_AT.isoformat()},
+        json={
+            "opens_at": _OPENS_AT.isoformat(),
+            "closes_at": _OPENS_AT.isoformat(),
+            "team_ids": _team_ids(db_session, tournament_id),
+        },
     )
     # A window that closes as it opens could never take a lineup.
     assert response.status_code == 422
@@ -143,7 +164,11 @@ def test_open_on_a_missing_tournament_is_404(
     login_official(client, db_session)
     response = client.post(
         f"/v1/tournaments/{uuid.uuid4()}/windows",
-        json={"opens_at": _OPENS_AT.isoformat(), "closes_at": _CLOSES_AT.isoformat()},
+        json={
+            "opens_at": _OPENS_AT.isoformat(),
+            "closes_at": _CLOSES_AT.isoformat(),
+            "team_ids": [str(uuid.uuid4())],
+        },
     )
     assert response.status_code == 404
 
@@ -153,8 +178,8 @@ def test_list_returns_a_tournaments_windows(
 ) -> None:
     login_official(client, db_session)
     tournament_id = _create_tournament(client)
-    _open_window(client, tournament_id)
-    _open_window(client, tournament_id)
+    _open_window(client, db_session, tournament_id)
+    _open_window(client, db_session, tournament_id)
     response = client.get(f"/v1/tournaments/{tournament_id}/windows")
     assert response.status_code == 200
     assert len(response.json()) == 2
@@ -169,11 +194,13 @@ def test_list_returns_windows_in_opening_order(
     tournament_id = _create_tournament(client)
     hour = timedelta(hours=1)
     third = _open_window(
-        client, tournament_id, opens_at=(_OPENS_AT + 2 * hour).isoformat()
+        client, db_session, tournament_id, opens_at=(_OPENS_AT + 2 * hour).isoformat()
     )
-    first = _open_window(client, tournament_id, opens_at=_OPENS_AT.isoformat())
+    first = _open_window(
+        client, db_session, tournament_id, opens_at=_OPENS_AT.isoformat()
+    )
     second = _open_window(
-        client, tournament_id, opens_at=(_OPENS_AT + hour).isoformat()
+        client, db_session, tournament_id, opens_at=(_OPENS_AT + hour).isoformat()
     )
     response = client.get(f"/v1/tournaments/{tournament_id}/windows")
     assert [window["id"] for window in response.json()] == [
@@ -222,7 +249,7 @@ def test_list_on_a_missing_tournament_is_404(
 def test_read_a_window(client: TestClient, db_session: Session) -> None:
     login_official(client, db_session)
     tournament_id = _create_tournament(client)
-    window = _open_window(client, tournament_id)
+    window = _open_window(client, db_session, tournament_id)
     response = client.get(f"/v1/windows/{window['id']}")
     assert response.status_code == 200
     assert response.json()["id"] == window["id"]
@@ -239,7 +266,9 @@ def test_close_a_window_sets_its_cut_off_to_now(
 ) -> None:
     login_official(client, db_session)
     tournament_id = _create_tournament(client)
-    window = _open_window(client, tournament_id, closes_at=_CLOSES_AT.isoformat())
+    window = _open_window(
+        client, db_session, tournament_id, closes_at=_CLOSES_AT.isoformat()
+    )
     before = datetime.now(UTC)
     response = client.patch(f"/v1/windows/{window['id']}", json={"status": "closed"})
     assert response.status_code == 200
@@ -253,7 +282,7 @@ def test_closing_a_closed_window_keeps_its_close_time(
 ) -> None:
     login_official(client, db_session)
     tournament_id = _create_tournament(client)
-    window = _open_window(client, tournament_id)
+    window = _open_window(client, db_session, tournament_id)
     first = client.patch(f"/v1/windows/{window['id']}", json={"status": "closed"})
     second = client.patch(f"/v1/windows/{window['id']}", json={"status": "closed"})
     assert second.json()["closes_at"] == first.json()["closes_at"]
@@ -264,7 +293,9 @@ def test_a_window_closes_at_its_cut_off(
 ) -> None:
     login_official(client, db_session)
     tournament_id = _create_tournament(client)
-    window = _open_window(client, tournament_id, closes_at=_CLOSES_AT.isoformat())
+    window = _open_window(
+        client, db_session, tournament_id, closes_at=_CLOSES_AT.isoformat()
+    )
     row = db_session.get(LineupWindow, uuid.UUID(str(window["id"])))
     assert row is not None
     row.closes_at = datetime.now(UTC) - timedelta(minutes=1)
@@ -279,7 +310,9 @@ def test_closing_a_window_that_has_not_opened_is_409(
 ) -> None:
     login_official(client, db_session)
     tournament_id = _create_tournament(client)
-    window = _open_window(client, tournament_id, opens_at=_OPENS_AT.isoformat())
+    window = _open_window(
+        client, db_session, tournament_id, opens_at=_OPENS_AT.isoformat()
+    )
     response = client.patch(f"/v1/windows/{window['id']}", json={"status": "closed"})
     assert response.status_code == 409
     assert response.json()["detail"] == "This Lineup Window has not opened yet."
@@ -290,7 +323,7 @@ def test_reopen_a_closed_window_with_a_new_cut_off(
 ) -> None:
     login_official(client, db_session)
     tournament_id = _create_tournament(client)
-    window = _open_window(client, tournament_id)
+    window = _open_window(client, db_session, tournament_id)
     client.patch(f"/v1/windows/{window['id']}", json={"status": "closed"})
     later = (datetime.now(UTC) + timedelta(hours=1)).replace(microsecond=0)
     response = client.patch(
@@ -309,7 +342,7 @@ def test_a_cut_off_in_the_past_is_rejected(
     tournament_id = _create_tournament(client)
     # Opened an hour ago, so a cut-off a minute ago falls after it opens.
     opened = (datetime.now(UTC) - timedelta(hours=1)).isoformat()
-    window = _open_window(client, tournament_id, opens_at=opened)
+    window = _open_window(client, db_session, tournament_id, opens_at=opened)
     earlier = (datetime.now(UTC) - timedelta(minutes=1)).isoformat()
     response = client.patch(f"/v1/windows/{window['id']}", json={"closes_at": earlier})
     assert response.status_code == 422
@@ -323,7 +356,7 @@ def test_close_and_a_new_cut_off_together_are_rejected(
 ) -> None:
     login_official(client, db_session)
     tournament_id = _create_tournament(client)
-    window = _open_window(client, tournament_id)
+    window = _open_window(client, db_session, tournament_id)
     response = client.patch(
         f"/v1/windows/{window['id']}",
         json={"status": "closed", "closes_at": _CLOSES_AT.isoformat()},
@@ -336,7 +369,7 @@ def test_reopening_without_a_cut_off_is_rejected(
 ) -> None:
     login_official(client, db_session)
     tournament_id = _create_tournament(client)
-    window = _open_window(client, tournament_id)
+    window = _open_window(client, db_session, tournament_id)
     client.patch(f"/v1/windows/{window['id']}", json={"status": "closed"})
     response = client.patch(f"/v1/windows/{window['id']}", json={"status": "open"})
     assert response.status_code == 422
@@ -347,6 +380,7 @@ def test_extend_a_cut_off(client: TestClient, db_session: Session) -> None:
     tournament_id = _create_tournament(client)
     window = _open_window(
         client,
+        db_session,
         tournament_id,
         opens_at=_OPENS_AT.isoformat(),
         closes_at=_CLOSES_AT.isoformat(),
@@ -364,7 +398,9 @@ def test_extend_rejects_a_cut_off_before_it_opens(
 ) -> None:
     login_official(client, db_session)
     tournament_id = _create_tournament(client)
-    window = _open_window(client, tournament_id, opens_at=_OPENS_AT.isoformat())
+    window = _open_window(
+        client, db_session, tournament_id, opens_at=_OPENS_AT.isoformat()
+    )
     response = client.patch(
         f"/v1/windows/{window['id']}",
         json={"closes_at": (_OPENS_AT - timedelta(minutes=1)).isoformat()},
@@ -375,7 +411,7 @@ def test_extend_rejects_a_cut_off_before_it_opens(
 def test_an_empty_patch_is_rejected(client: TestClient, db_session: Session) -> None:
     login_official(client, db_session)
     tournament_id = _create_tournament(client)
-    window = _open_window(client, tournament_id)
+    window = _open_window(client, db_session, tournament_id)
     response = client.patch(f"/v1/windows/{window['id']}", json={})
     assert response.status_code == 422
 
@@ -394,17 +430,30 @@ def test_patch_a_missing_window_is_404(client: TestClient, db_session: Session) 
     assert response.status_code == 404
 
 
-def test_a_window_admits_all_teams_by_default(
-    client: TestClient, db_session: Session
+@pytest.mark.parametrize(
+    "body",
+    [{}, {"team_ids": None}, {"team_ids": []}],
+    ids=["missing teams", "null teams", "no teams"],
+)
+def test_open_requires_at_least_one_team(
+    client: TestClient, db_session: Session, body: dict[str, object]
 ) -> None:
     login_official(client, db_session)
     tournament_id = _create_tournament(client)
-    window = _open_window(client, tournament_id)
-    response = client.get(f"/v1/windows/{window['id']}/teams")
-    assert response.status_code == 200
-    body = response.json()
-    assert body["admits_all"] is True
-    assert body["teams"] == []
+    make_team(db_session, uuid.UUID(tournament_id), name="Northern")
+    response = client.post(
+        f"/v1/tournaments/{tournament_id}/windows",
+        json={
+            "opens_at": _OPENS_AT.isoformat(),
+            "closes_at": _CLOSES_AT.isoformat(),
+            **body,
+        },
+    )
+    assert response.status_code == 422
+    assert [error["loc"] for error in response.json()["detail"]] == [
+        ["body", "team_ids"]
+    ]
+    assert client.get(f"/v1/tournaments/{tournament_id}/windows").json() == []
 
 
 def test_open_a_window_for_selected_teams(
@@ -413,12 +462,11 @@ def test_open_a_window_for_selected_teams(
     login_official(client, db_session)
     tournament_id = _create_tournament(client)
     team_id = str(make_team(db_session, uuid.UUID(tournament_id), name="Northern").id)
-    window = _open_window(client, tournament_id, team_ids=[team_id])
+    make_team(db_session, uuid.UUID(tournament_id), name="Southern")
+    window = _open_window(client, db_session, tournament_id, team_ids=[team_id])
     response = client.get(f"/v1/windows/{window['id']}/teams")
     assert response.status_code == 200
-    body = response.json()
-    assert body["admits_all"] is False
-    assert [team["id"] for team in body["teams"]] == [team_id]
+    assert response.json() == {"teams": [{"id": team_id, "name": "Northern"}]}
 
 
 def test_open_rejects_a_team_from_another_tournament(
@@ -432,9 +480,16 @@ def test_open_rejects_a_team_from_another_tournament(
     )
     response = client.post(
         f"/v1/tournaments/{tournament_id}/windows",
-        json={"team_ids": [other_team_id]},
+        json={
+            "opens_at": _OPENS_AT.isoformat(),
+            "closes_at": _CLOSES_AT.isoformat(),
+            "team_ids": [other_team_id],
+        },
     )
     assert response.status_code == 422
+    assert response.json()["detail"] == (
+        "Every admitted team must belong to the Lineup Window's tournament."
+    )
 
 
 def test_open_rejects_an_unknown_team(client: TestClient, db_session: Session) -> None:
@@ -442,9 +497,16 @@ def test_open_rejects_an_unknown_team(client: TestClient, db_session: Session) -
     tournament_id = _create_tournament(client)
     response = client.post(
         f"/v1/tournaments/{tournament_id}/windows",
-        json={"team_ids": [str(uuid.uuid4())]},
+        json={
+            "opens_at": _OPENS_AT.isoformat(),
+            "closes_at": _CLOSES_AT.isoformat(),
+            "team_ids": [str(uuid.uuid4())],
+        },
     )
     assert response.status_code == 422
+    assert response.json()["detail"] == (
+        "Every admitted team must belong to the Lineup Window's tournament."
+    )
 
 
 def test_set_the_admitted_teams_on_a_window(
@@ -453,26 +515,40 @@ def test_set_the_admitted_teams_on_a_window(
     login_official(client, db_session)
     tournament_id = _create_tournament(client)
     team_id = str(make_team(db_session, uuid.UUID(tournament_id), name="Central").id)
-    window = _open_window(client, tournament_id)
+    other_id = str(make_team(db_session, uuid.UUID(tournament_id), name="Western").id)
+    window = _open_window(client, db_session, tournament_id, team_ids=[other_id])
     response = client.patch(f"/v1/windows/{window['id']}", json={"team_ids": [team_id]})
     assert response.status_code == 200
     teams = client.get(f"/v1/windows/{window['id']}/teams").json()
-    assert teams["admits_all"] is False
     assert [team["id"] for team in teams["teams"]] == [team_id]
 
 
-def test_clearing_the_teams_admits_all_again(
+def test_removing_every_team_is_rejected(
     client: TestClient, db_session: Session
 ) -> None:
     login_official(client, db_session)
     tournament_id = _create_tournament(client)
     team_id = str(make_team(db_session, uuid.UUID(tournament_id), name="Southern").id)
-    window = _open_window(client, tournament_id, team_ids=[team_id])
+    window = _open_window(client, db_session, tournament_id, team_ids=[team_id])
     response = client.patch(f"/v1/windows/{window['id']}", json={"team_ids": []})
-    assert response.status_code == 200
+    assert response.status_code == 422
+    assert [error["loc"] for error in response.json()["detail"]] == [
+        ["body", "team_ids"]
+    ]
     teams = client.get(f"/v1/windows/{window['id']}/teams").json()
-    assert teams["admits_all"] is True
-    assert teams["teams"] == []
+    assert [team["id"] for team in teams["teams"]] == [team_id]
+
+
+def test_a_team_added_later_is_not_admitted(
+    client: TestClient, db_session: Session
+) -> None:
+    login_official(client, db_session)
+    tournament_id = _create_tournament(client)
+    team_id = str(make_team(db_session, uuid.UUID(tournament_id), name="Northern").id)
+    window = _open_window(client, db_session, tournament_id, team_ids=[team_id])
+    make_team(db_session, uuid.UUID(tournament_id), name="Latecomer")
+    teams = client.get(f"/v1/windows/{window['id']}/teams").json()
+    assert [team["id"] for team in teams["teams"]] == [team_id]
 
 
 def test_reopen_for_specific_teams_in_one_step(
@@ -481,7 +557,7 @@ def test_reopen_for_specific_teams_in_one_step(
     login_official(client, db_session)
     tournament_id = _create_tournament(client)
     team_id = str(make_team(db_session, uuid.UUID(tournament_id), name="Eastern").id)
-    window = _open_window(client, tournament_id)
+    window = _open_window(client, db_session, tournament_id)
     client.patch(f"/v1/windows/{window['id']}", json={"status": "closed"})
     later = (datetime.now(UTC) + timedelta(hours=1)).isoformat()
     response = client.patch(
@@ -503,7 +579,7 @@ def test_patch_rejects_a_team_from_another_tournament(
     other_team_id = str(
         make_team(db_session, uuid.UUID(other_tournament_id), name="Stranger").id
     )
-    window = _open_window(client, tournament_id)
+    window = _open_window(client, db_session, tournament_id)
     response = client.patch(
         f"/v1/windows/{window['id']}", json={"team_ids": [other_team_id]}
     )
@@ -525,7 +601,11 @@ def test_delete_a_window_that_has_not_opened(
     tournament_id = _create_tournament(client)
     team_id = str(make_team(db_session, uuid.UUID(tournament_id), name="Northern").id)
     window = _open_window(
-        client, tournament_id, opens_at=_OPENS_AT.isoformat(), team_ids=[team_id]
+        client,
+        db_session,
+        tournament_id,
+        opens_at=_OPENS_AT.isoformat(),
+        team_ids=[team_id],
     )
     response = client.delete(f"/v1/windows/{window['id']}")
     assert response.status_code == 204
@@ -540,7 +620,7 @@ def test_deleting_an_opened_window_is_409(
 ) -> None:
     login_official(client, db_session)
     tournament_id = _create_tournament(client)
-    window = _open_window(client, tournament_id)
+    window = _open_window(client, db_session, tournament_id)
     response = client.delete(f"/v1/windows/{window['id']}")
     assert response.status_code == 409
     assert response.json()["detail"] == "This Lineup Window has already opened."
@@ -567,7 +647,9 @@ def test_open_a_window_with_a_description(
 ) -> None:
     login_official(client, db_session)
     tournament_id = _create_tournament(client)
-    window = _open_window(client, tournament_id, description="  Semi-finals  ")
+    window = _open_window(
+        client, db_session, tournament_id, description="  Semi-finals  "
+    )
     assert window["description"] == "Semi-finals"
     dashboard = client.get(f"/v1/tournaments/{tournament_id}/dashboard").json()
     assert dashboard["windows"][0]["description"] == "Semi-finals"
@@ -589,7 +671,7 @@ def test_change_keep_and_remove_a_description(
 ) -> None:
     login_official(client, db_session)
     tournament_id = _create_tournament(client)
-    window = _open_window(client, tournament_id, description="Semi-finals")
+    window = _open_window(client, db_session, tournament_id, description="Semi-finals")
     url = f"/v1/windows/{window['id']}"
 
     changed = client.patch(url, json={"description": "Ties starting at 2pm"})
@@ -606,7 +688,7 @@ def test_a_changed_description_is_trimmed_and_limited(
 ) -> None:
     login_official(client, db_session)
     tournament_id = _create_tournament(client)
-    window = _open_window(client, tournament_id, description="Semi-finals")
+    window = _open_window(client, db_session, tournament_id, description="Semi-finals")
     url = f"/v1/windows/{window['id']}"
     assert client.patch(url, json={"description": "x" * 101}).status_code == 422
     assert client.patch(url, json={"description": "   "}).json()["description"] is None
@@ -618,7 +700,7 @@ def test_a_closed_window_can_only_be_reopened(
     login_official(client, db_session)
     tournament_id = _create_tournament(client)
     team_id = str(make_team(db_session, uuid.UUID(tournament_id), name="Northern").id)
-    window = _open_window(client, tournament_id, description="Semi-finals")
+    window = _open_window(client, db_session, tournament_id, description="Semi-finals")
     url = f"/v1/windows/{window['id']}"
     client.patch(url, json={"status": "closed"})
 

@@ -114,8 +114,7 @@ def window_submissions(db: Session, window: LineupWindow) -> list[TeamSubmission
         submissions.append(
             TeamSubmission(
                 team=team,
-                # An empty allowlist admits every team.
-                admitted=not allowlist or team.id in allowlist,
+                admitted=team.id in allowlist,
                 lineup=latest_lineup(db, window.id, team.id),
             )
         )

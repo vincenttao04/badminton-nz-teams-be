@@ -155,11 +155,11 @@ def make_window(
     *,
     opens_at: datetime | None = None,
     closes_at: datetime | None = None,
-    admit: Iterable[uuid.UUID] = (),
+    admit: Iterable[uuid.UUID] | None = None,
 ) -> uuid.UUID:
     """A Lineup Window, open from now unless ``opens_at`` is given, with a
     cut-off a day after it opens unless ``closes_at`` is given. With ``admit``
-    it admits only those teams; without, it admits every team."""
+    it admits only those teams; without, every team the tournament has now."""
     opened_at = opens_at or datetime.now(UTC)
     window = LineupWindow(
         tournament_id=tournament_id,
@@ -169,6 +169,9 @@ def make_window(
     db.add(window)
     db.commit()
     assert window.id is not None
+    if admit is None:
+        teams = db.exec(select(Team).where(Team.tournament_id == tournament_id))
+        admit = [team.id for team in teams if team.id is not None]
     for team_id in admit:
         db.add(LineupWindowTeam(lineup_window_id=window.id, team_id=team_id))
     db.commit()

@@ -7,7 +7,6 @@ from fastapi.testclient import TestClient
 from sqlmodel import Session, select
 
 from app.models import (
-    LineupWindowTeam,
     Player,
     TieLineup,
 )
@@ -16,6 +15,7 @@ from tests.factories import (
     context_units,
     login_team,
     make_standard_team,
+    make_team,
     make_window,
     seed_approved_list,
     submit_lineup,
@@ -202,15 +202,25 @@ def test_submit_when_not_admitted_is_403(
     team = make_standard_team(db_session)
     assert team.id is not None
     seed_approved_list(db_session, team.id)
-    lineup_window_id = make_window(db_session, team.tournament_id)
-    other = make_standard_team(db_session, name="Team B")
+    other = make_team(db_session, team.tournament_id, name="Team B")
     assert other.id is not None
-    # An allowlist that admits another team excludes ours.
-    db_session.add(
-        LineupWindowTeam(lineup_window_id=lineup_window_id, team_id=other.id)
-    )
-    db_session.commit()
+    # A window that admits another team excludes ours.
+    lineup_window_id = make_window(db_session, team.tournament_id, admit=[other.id])
     login_team(client, team)
+    response = submit_lineup(client, lineup_window_id)
+    assert response.status_code == 403
+
+
+def test_a_team_added_after_a_window_opens_is_not_admitted(
+    client: TestClient, db_session: Session
+) -> None:
+    team = make_standard_team(db_session)
+    lineup_window_id = make_window(db_session, team.tournament_id)
+    late = make_team(db_session, team.tournament_id, name="Latecomer")
+    assert late.id is not None
+    seed_approved_list(db_session, late.id)
+    login_team(client, late)
+    assert client.get("/v1/lineup/windows").json()["windows"] == []
     response = submit_lineup(client, lineup_window_id)
     assert response.status_code == 403
 

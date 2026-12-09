@@ -5,7 +5,7 @@ from typing import Any
 from fastapi.testclient import TestClient
 from sqlmodel import Session
 
-from app.models import LineupWindowTeam
+from app.services.windows import update_window
 from tests.factories import (
     add_lineup,
     login_official,
@@ -59,15 +59,29 @@ def test_window_submissions_marks_the_teams_a_window_does_not_admit(
     team_a = make_team(db_session, tournament_id, name="Alpha").id
     team_b = make_team(db_session, tournament_id, name="Bravo").id
     assert team_a is not None and team_b is not None
-    lineup_window_id = make_window(db_session, tournament_id)
-    db_session.add(LineupWindowTeam(lineup_window_id=lineup_window_id, team_id=team_a))
-    db_session.commit()
+    lineup_window_id = make_window(db_session, tournament_id, admit=[team_a])
 
     response = client.get(f"/v1/windows/{lineup_window_id}/submissions")
     assert response.status_code == 200
     submissions = response.json()["submissions"]
     assert _find(submissions, team_a)["admitted"] is True
     assert _find(submissions, team_b)["admitted"] is False
+
+
+def test_a_team_added_after_a_window_opens_is_not_admitted(
+    client: TestClient, db_session: Session
+) -> None:
+    login_official(client, db_session)
+    tournament_id = make_tournament(db_session)
+    team_a = make_team(db_session, tournament_id, name="Alpha").id
+    lineup_window_id = make_window(db_session, tournament_id)
+    late = make_team(db_session, tournament_id, name="Bravo").id
+    assert team_a is not None and late is not None
+
+    response = client.get(f"/v1/windows/{lineup_window_id}/submissions")
+    submissions = response.json()["submissions"]
+    assert _find(submissions, team_a)["admitted"] is True
+    assert _find(submissions, late)["admitted"] is False
 
 
 def test_a_team_taken_off_a_window_keeps_its_lineup(
@@ -78,11 +92,10 @@ def test_a_team_taken_off_a_window_keeps_its_lineup(
     team_a = make_team(db_session, tournament_id, name="Alpha").id
     team_b = make_team(db_session, tournament_id, name="Bravo").id
     assert team_a is not None and team_b is not None
-    lineup_window_id = make_window(db_session, tournament_id)
+    lineup_window_id = make_window(db_session, tournament_id, admit=[team_a])
     add_lineup(db_session, lineup_window_id, team_a)
     # Narrow the window to Bravo after Alpha has submitted.
-    db_session.add(LineupWindowTeam(lineup_window_id=lineup_window_id, team_id=team_b))
-    db_session.commit()
+    update_window(db_session, lineup_window_id, team_ids=[team_b])
 
     response = client.get(f"/v1/windows/{lineup_window_id}/submissions")
     alpha = _find(response.json()["submissions"], team_a)

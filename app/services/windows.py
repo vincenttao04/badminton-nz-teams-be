@@ -28,7 +28,8 @@ class LineupWindowClosedError(Exception):
 
 
 class LineupWindowTeamError(Exception):
-    """Raised when an admitted team does not belong to the window's tournament."""
+    """Raised when a window would admit no teams, or a team outside its
+    tournament."""
 
 
 def ensure_cut_off(opens_at: datetime, closes_at: datetime, now: datetime) -> None:
@@ -58,13 +59,15 @@ def window_status(window: LineupWindow, now: datetime) -> LineupWindowStatus:
 def _replace_admitted_teams(
     db: Session, window: LineupWindow, team_ids: list[uuid.UUID]
 ) -> None:
-    """Make the window's allowlist exactly ``team_ids`` (deduped, order kept).
+    """Make the window's admitted teams exactly ``team_ids`` (deduped, order kept).
 
-    An empty list clears the allowlist, which admits every team in the
-    tournament. Does not commit, so it composes into one transaction.
+    A window admits at least one team (R-25). Does not commit, so it composes
+    into one transaction.
     """
     assert window.id is not None  # persisted by the caller before admitting teams
     unique_ids = list(dict.fromkeys(team_ids))
+    if not unique_ids:
+        raise LineupWindowTeamError("Admit at least one team.")
     for team_id in unique_ids:
         team = db.get(Team, team_id)
         if team is None or team.tournament_id != window.tournament_id:
@@ -76,6 +79,7 @@ def _replace_admitted_teams(
     ).all()
     for row in existing:
         db.delete(row)
+    db.flush()  # delete before inserting, so a team kept on the list never clashes
     for team_id in unique_ids:
         db.add(LineupWindowTeam(lineup_window_id=window.id, team_id=team_id))
 
@@ -86,15 +90,14 @@ def open_window(
     tournament_id: uuid.UUID,
     opens_at: datetime,
     closes_at: datetime,
+    team_ids: list[uuid.UUID],
     description: str | None = None,
-    team_ids: list[uuid.UUID] | None = None,
 ) -> LineupWindow:
-    """Open a Lineup Window so its tournament's teams can submit lineups.
+    """Open a Lineup Window so the teams it admits can submit lineups.
 
     Every window has an opening time and a cut-off after it, which can be
-    extended later. An empty description is stored as none. Passing
-    ``team_ids`` admits only those teams; omitting it admits every team in the
-    tournament.
+    extended later, and admits exactly ``team_ids``, at least one. An empty
+    description is stored as none.
     """
     ensure_cut_off(opens_at, closes_at, datetime.now(UTC))
     window = LineupWindow(
@@ -104,9 +107,8 @@ def open_window(
         closes_at=closes_at,
     )
     db.add(window)
-    if team_ids is not None:
-        db.flush()  # assign window.id before admitting teams
-        _replace_admitted_teams(db, window, team_ids)
+    db.flush()  # assign window.id before admitting teams
+    _replace_admitted_teams(db, window, team_ids)
     db.commit()
     db.refresh(window)
     return window
@@ -133,7 +135,7 @@ def get_window(db: Session, lineup_window_id: uuid.UUID) -> LineupWindow:
 
 
 def list_admitted_teams(db: Session, lineup_window_id: uuid.UUID) -> list[Team]:
-    """The teams a window admits, by name. Empty means it admits all of them."""
+    """The teams a window admits, by name."""
     get_window(db, lineup_window_id)
     statement = (
         select(Team)
@@ -158,8 +160,8 @@ def update_window(
 
     Closing sets the cut-off to now. A new cut-off must be in the future, so it
     can extend an open window or reopen a closed one (R-24). A closed window
-    cannot otherwise be changed. ``team_ids`` replaces the allowlist; an empty
-    list admits all teams. ``description`` replaces the current one; an empty
+    cannot otherwise be changed. ``team_ids`` replaces the admitted teams and
+    cannot be empty. ``description`` replaces the current one; an empty
     value removes it. All changes are applied in a single transaction.
     """
     window = get_window(db, lineup_window_id)
@@ -196,7 +198,10 @@ def delete_window(db: Session, lineup_window_id: uuid.UUID) -> None:
     window = get_window(db, lineup_window_id)
     if datetime.now(UTC) >= window.opens_at:
         raise LineupWindowOpenedError("This Lineup Window has already opened.")
-    _replace_admitted_teams(db, window, [])
+    for row in db.exec(
+        select(LineupWindowTeam).where(LineupWindowTeam.lineup_window_id == window.id)
+    ).all():
+        db.delete(row)
     db.flush()  # remove the admitted teams before the window they point to
     db.delete(window)
     db.commit()
@@ -205,16 +210,14 @@ def delete_window(db: Session, lineup_window_id: uuid.UUID) -> None:
 def team_is_admitted(
     db: Session, lineup_window_id: uuid.UUID, team_id: uuid.UUID
 ) -> bool:
-    """Whether a team may submit to a window. A window with no admitted-team rows
-    admits every team; otherwise only the teams on its allowlist."""
-    rows = db.exec(
+    """Whether a team may submit to a window: only the teams it admits can."""
+    row = db.exec(
         select(LineupWindowTeam).where(
-            LineupWindowTeam.lineup_window_id == lineup_window_id
+            LineupWindowTeam.lineup_window_id == lineup_window_id,
+            LineupWindowTeam.team_id == team_id,
         )
-    ).all()
-    if not rows:
-        return True
-    return any(row.team_id == team_id for row in rows)
+    ).first()
+    return row is not None
 
 
 def closed_reason(window: LineupWindow, now: datetime) -> str | None:
