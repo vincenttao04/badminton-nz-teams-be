@@ -1,48 +1,18 @@
 import uuid
-from datetime import UTC, datetime
 
 from fastapi.testclient import TestClient
 from sqlmodel import Session
 
-from app.auth.hashing import hash_secret
 from app.auth.sessions import load_session
 from app.config import get_settings
-from app.models import Association, Team, Tournament
-
-
-def _team(db_session: Session, access_code: str = "team-access-code") -> Team:
-    association = Association(name="Waikato")
-    tournament = Tournament(
-        name="Nationals",
-        starts_at=datetime.now(UTC),
-        ends_at=datetime(2030, 1, 1, tzinfo=UTC),
-        mens_singles_matches=1,
-        womens_singles_matches=1,
-        mens_doubles_matches=0,
-        womens_doubles_matches=0,
-        mixed_doubles_matches=1,
-    )
-    db_session.add(association)
-    db_session.add(tournament)
-    db_session.commit()
-    assert association.id is not None
-    assert tournament.id is not None
-    team = Team(
-        name="Team A",
-        association_id=association.id,
-        tournament_id=tournament.id,
-        access_details=hash_secret(access_code),
-    )
-    db_session.add(team)
-    db_session.commit()
-    return team
+from tests.factories import ACCESS_CODE, make_team, make_tournament
 
 
 def test_team_login_succeeds(client: TestClient, db_session: Session) -> None:
-    team = _team(db_session)
+    team = make_team(db_session, make_tournament(db_session))
     response = client.post(
         "/v1/auth/team-login",
-        json={"team_id": str(team.id), "access_code": "team-access-code"},
+        json={"team_id": str(team.id), "access_code": ACCESS_CODE},
     )
     assert response.status_code == 204
     token = response.cookies.get(get_settings().session_cookie_name)
@@ -55,7 +25,7 @@ def test_team_login_succeeds(client: TestClient, db_session: Session) -> None:
 def test_team_login_with_wrong_code_is_rejected(
     client: TestClient, db_session: Session
 ) -> None:
-    team = _team(db_session)
+    team = make_team(db_session, make_tournament(db_session))
     response = client.post(
         "/v1/auth/team-login",
         json={"team_id": str(team.id), "access_code": "wrong"},

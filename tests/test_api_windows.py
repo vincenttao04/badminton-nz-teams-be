@@ -4,47 +4,12 @@ from datetime import UTC, datetime, timedelta
 from fastapi.testclient import TestClient
 from sqlmodel import Session
 
-from app.auth.hashing import hash_secret
-from app.models import (
-    Association,
-    LineupWindow,
-    Role,
-    RoleAssignment,
-    Team,
-    User,
-)
+from app.models import LineupWindow
+from tests.factories import login_official, login_plain, make_team
 
 # Tomorrow, so a cut-off set from these is always in the future.
 _OPENS_AT = datetime.now(UTC).replace(microsecond=0) + timedelta(days=1)
 _CLOSES_AT = _OPENS_AT + timedelta(hours=2)
-
-
-def _login_official(client: TestClient, db_session: Session) -> None:
-    user = User(
-        email="official@example.com",
-        full_name="Official",
-        hashed_password=hash_secret("pw"),
-    )
-    db_session.add(user)
-    db_session.commit()
-    assert user.id is not None
-    db_session.add(RoleAssignment(user_id=user.id, role=Role.TECHNICAL_OFFICIAL))
-    db_session.commit()
-    client.post(
-        "/v1/auth/login",
-        json={"email": "official@example.com", "password": "pw"},
-    )
-
-
-def _login_plain(client: TestClient, db_session: Session) -> None:
-    user = User(
-        email="plain@example.com",
-        full_name="Plain",
-        hashed_password=hash_secret("pw"),
-    )
-    db_session.add(user)
-    db_session.commit()
-    client.post("/v1/auth/login", json={"email": "plain@example.com", "password": "pw"})
 
 
 def _create_tournament(client: TestClient) -> str:
@@ -74,22 +39,6 @@ def _open_window(
     return window
 
 
-def _create_team(db_session: Session, tournament_id: str, name: str) -> str:
-    association = Association(name=f"Assoc for {name}")
-    db_session.add(association)
-    db_session.commit()
-    assert association.id is not None
-    team = Team(
-        name=name,
-        association_id=association.id,
-        tournament_id=uuid.UUID(tournament_id),
-    )
-    db_session.add(team)
-    db_session.commit()
-    assert team.id is not None
-    return str(team.id)
-
-
 def test_open_requires_authentication(client: TestClient) -> None:
     response = client.post(f"/v1/tournaments/{uuid.uuid4()}/windows", json={})
     assert response.status_code == 401
@@ -98,7 +47,7 @@ def test_open_requires_authentication(client: TestClient) -> None:
 def test_open_without_the_official_role_is_forbidden(
     client: TestClient, db_session: Session
 ) -> None:
-    _login_plain(client, db_session)
+    login_plain(client, db_session)
     response = client.post(f"/v1/tournaments/{uuid.uuid4()}/windows", json={})
     assert response.status_code == 403
 
@@ -106,7 +55,7 @@ def test_open_without_the_official_role_is_forbidden(
 def test_open_a_window_defaults_to_open_now(
     client: TestClient, db_session: Session
 ) -> None:
-    _login_official(client, db_session)
+    login_official(client, db_session)
     tournament_id = _create_tournament(client)
     window = _open_window(client, tournament_id)
     assert window["status"] == "open"
@@ -117,7 +66,7 @@ def test_open_a_window_defaults_to_open_now(
 
 
 def test_open_a_window_with_a_cut_off(client: TestClient, db_session: Session) -> None:
-    _login_official(client, db_session)
+    login_official(client, db_session)
     tournament_id = _create_tournament(client)
     window = _open_window(
         client,
@@ -131,7 +80,7 @@ def test_open_a_window_with_a_cut_off(client: TestClient, db_session: Session) -
 def test_open_rejects_a_cut_off_before_it_opens(
     client: TestClient, db_session: Session
 ) -> None:
-    _login_official(client, db_session)
+    login_official(client, db_session)
     tournament_id = _create_tournament(client)
     response = client.post(
         f"/v1/tournaments/{tournament_id}/windows",
@@ -146,7 +95,7 @@ def test_open_rejects_a_cut_off_before_it_opens(
 def test_open_on_a_missing_tournament_is_404(
     client: TestClient, db_session: Session
 ) -> None:
-    _login_official(client, db_session)
+    login_official(client, db_session)
     response = client.post(f"/v1/tournaments/{uuid.uuid4()}/windows", json={})
     assert response.status_code == 404
 
@@ -154,7 +103,7 @@ def test_open_on_a_missing_tournament_is_404(
 def test_list_returns_a_tournaments_windows(
     client: TestClient, db_session: Session
 ) -> None:
-    _login_official(client, db_session)
+    login_official(client, db_session)
     tournament_id = _create_tournament(client)
     _open_window(client, tournament_id)
     _open_window(client, tournament_id)
@@ -166,13 +115,13 @@ def test_list_returns_a_tournaments_windows(
 def test_list_on_a_missing_tournament_is_404(
     client: TestClient, db_session: Session
 ) -> None:
-    _login_official(client, db_session)
+    login_official(client, db_session)
     response = client.get(f"/v1/tournaments/{uuid.uuid4()}/windows")
     assert response.status_code == 404
 
 
 def test_read_a_window(client: TestClient, db_session: Session) -> None:
-    _login_official(client, db_session)
+    login_official(client, db_session)
     tournament_id = _create_tournament(client)
     window = _open_window(client, tournament_id)
     response = client.get(f"/v1/windows/{window['id']}")
@@ -181,7 +130,7 @@ def test_read_a_window(client: TestClient, db_session: Session) -> None:
 
 
 def test_read_a_missing_window_is_404(client: TestClient, db_session: Session) -> None:
-    _login_official(client, db_session)
+    login_official(client, db_session)
     response = client.get(f"/v1/windows/{uuid.uuid4()}")
     assert response.status_code == 404
 
@@ -189,7 +138,7 @@ def test_read_a_missing_window_is_404(client: TestClient, db_session: Session) -
 def test_close_a_window_sets_its_cut_off_to_now(
     client: TestClient, db_session: Session
 ) -> None:
-    _login_official(client, db_session)
+    login_official(client, db_session)
     tournament_id = _create_tournament(client)
     window = _open_window(client, tournament_id, closes_at=_CLOSES_AT.isoformat())
     before = datetime.now(UTC)
@@ -203,7 +152,7 @@ def test_close_a_window_sets_its_cut_off_to_now(
 def test_closing_a_closed_window_keeps_its_close_time(
     client: TestClient, db_session: Session
 ) -> None:
-    _login_official(client, db_session)
+    login_official(client, db_session)
     tournament_id = _create_tournament(client)
     window = _open_window(client, tournament_id)
     first = client.patch(f"/v1/windows/{window['id']}", json={"status": "closed"})
@@ -214,7 +163,7 @@ def test_closing_a_closed_window_keeps_its_close_time(
 def test_a_window_closes_at_its_cut_off(
     client: TestClient, db_session: Session
 ) -> None:
-    _login_official(client, db_session)
+    login_official(client, db_session)
     tournament_id = _create_tournament(client)
     window = _open_window(client, tournament_id, closes_at=_CLOSES_AT.isoformat())
     row = db_session.get(LineupWindow, uuid.UUID(str(window["id"])))
@@ -229,7 +178,7 @@ def test_a_window_closes_at_its_cut_off(
 def test_closing_a_window_that_has_not_opened_is_409(
     client: TestClient, db_session: Session
 ) -> None:
-    _login_official(client, db_session)
+    login_official(client, db_session)
     tournament_id = _create_tournament(client)
     window = _open_window(client, tournament_id, opens_at=_OPENS_AT.isoformat())
     response = client.patch(f"/v1/windows/{window['id']}", json={"status": "closed"})
@@ -240,7 +189,7 @@ def test_closing_a_window_that_has_not_opened_is_409(
 def test_reopen_a_closed_window_with_a_new_cut_off(
     client: TestClient, db_session: Session
 ) -> None:
-    _login_official(client, db_session)
+    login_official(client, db_session)
     tournament_id = _create_tournament(client)
     window = _open_window(client, tournament_id)
     client.patch(f"/v1/windows/{window['id']}", json={"status": "closed"})
@@ -257,7 +206,7 @@ def test_reopen_a_closed_window_with_a_new_cut_off(
 def test_a_cut_off_in_the_past_is_rejected(
     client: TestClient, db_session: Session
 ) -> None:
-    _login_official(client, db_session)
+    login_official(client, db_session)
     tournament_id = _create_tournament(client)
     # Opened an hour ago, so a cut-off a minute ago falls after it opens.
     opened = (datetime.now(UTC) - timedelta(hours=1)).isoformat()
@@ -273,7 +222,7 @@ def test_a_cut_off_in_the_past_is_rejected(
 def test_close_and_a_new_cut_off_together_are_rejected(
     client: TestClient, db_session: Session
 ) -> None:
-    _login_official(client, db_session)
+    login_official(client, db_session)
     tournament_id = _create_tournament(client)
     window = _open_window(client, tournament_id)
     response = client.patch(
@@ -286,7 +235,7 @@ def test_close_and_a_new_cut_off_together_are_rejected(
 def test_reopening_without_a_cut_off_is_rejected(
     client: TestClient, db_session: Session
 ) -> None:
-    _login_official(client, db_session)
+    login_official(client, db_session)
     tournament_id = _create_tournament(client)
     window = _open_window(client, tournament_id)
     client.patch(f"/v1/windows/{window['id']}", json={"status": "closed"})
@@ -295,7 +244,7 @@ def test_reopening_without_a_cut_off_is_rejected(
 
 
 def test_extend_a_cut_off(client: TestClient, db_session: Session) -> None:
-    _login_official(client, db_session)
+    login_official(client, db_session)
     tournament_id = _create_tournament(client)
     window = _open_window(
         client,
@@ -314,7 +263,7 @@ def test_extend_a_cut_off(client: TestClient, db_session: Session) -> None:
 def test_extend_rejects_a_cut_off_before_it_opens(
     client: TestClient, db_session: Session
 ) -> None:
-    _login_official(client, db_session)
+    login_official(client, db_session)
     tournament_id = _create_tournament(client)
     window = _open_window(client, tournament_id, opens_at=_OPENS_AT.isoformat())
     response = client.patch(
@@ -325,7 +274,7 @@ def test_extend_rejects_a_cut_off_before_it_opens(
 
 
 def test_an_empty_patch_is_rejected(client: TestClient, db_session: Session) -> None:
-    _login_official(client, db_session)
+    login_official(client, db_session)
     tournament_id = _create_tournament(client)
     window = _open_window(client, tournament_id)
     response = client.patch(f"/v1/windows/{window['id']}", json={})
@@ -335,13 +284,13 @@ def test_an_empty_patch_is_rejected(client: TestClient, db_session: Session) -> 
 def test_patch_without_the_official_role_is_forbidden(
     client: TestClient, db_session: Session
 ) -> None:
-    _login_plain(client, db_session)
+    login_plain(client, db_session)
     response = client.patch(f"/v1/windows/{uuid.uuid4()}", json={"status": "closed"})
     assert response.status_code == 403
 
 
 def test_patch_a_missing_window_is_404(client: TestClient, db_session: Session) -> None:
-    _login_official(client, db_session)
+    login_official(client, db_session)
     response = client.patch(f"/v1/windows/{uuid.uuid4()}", json={"status": "closed"})
     assert response.status_code == 404
 
@@ -349,7 +298,7 @@ def test_patch_a_missing_window_is_404(client: TestClient, db_session: Session) 
 def test_a_window_admits_all_teams_by_default(
     client: TestClient, db_session: Session
 ) -> None:
-    _login_official(client, db_session)
+    login_official(client, db_session)
     tournament_id = _create_tournament(client)
     window = _open_window(client, tournament_id)
     response = client.get(f"/v1/windows/{window['id']}/teams")
@@ -362,9 +311,9 @@ def test_a_window_admits_all_teams_by_default(
 def test_open_a_window_for_selected_teams(
     client: TestClient, db_session: Session
 ) -> None:
-    _login_official(client, db_session)
+    login_official(client, db_session)
     tournament_id = _create_tournament(client)
-    team_id = _create_team(db_session, tournament_id, "Northern")
+    team_id = str(make_team(db_session, uuid.UUID(tournament_id), name="Northern").id)
     window = _open_window(client, tournament_id, team_ids=[team_id])
     response = client.get(f"/v1/windows/{window['id']}/teams")
     assert response.status_code == 200
@@ -376,10 +325,12 @@ def test_open_a_window_for_selected_teams(
 def test_open_rejects_a_team_from_another_tournament(
     client: TestClient, db_session: Session
 ) -> None:
-    _login_official(client, db_session)
+    login_official(client, db_session)
     tournament_id = _create_tournament(client)
     other_tournament_id = _create_tournament(client)
-    other_team_id = _create_team(db_session, other_tournament_id, "Outsider")
+    other_team_id = str(
+        make_team(db_session, uuid.UUID(other_tournament_id), name="Outsider").id
+    )
     response = client.post(
         f"/v1/tournaments/{tournament_id}/windows",
         json={"team_ids": [other_team_id]},
@@ -388,7 +339,7 @@ def test_open_rejects_a_team_from_another_tournament(
 
 
 def test_open_rejects_an_unknown_team(client: TestClient, db_session: Session) -> None:
-    _login_official(client, db_session)
+    login_official(client, db_session)
     tournament_id = _create_tournament(client)
     response = client.post(
         f"/v1/tournaments/{tournament_id}/windows",
@@ -400,9 +351,9 @@ def test_open_rejects_an_unknown_team(client: TestClient, db_session: Session) -
 def test_set_the_admitted_teams_on_a_window(
     client: TestClient, db_session: Session
 ) -> None:
-    _login_official(client, db_session)
+    login_official(client, db_session)
     tournament_id = _create_tournament(client)
-    team_id = _create_team(db_session, tournament_id, "Central")
+    team_id = str(make_team(db_session, uuid.UUID(tournament_id), name="Central").id)
     window = _open_window(client, tournament_id)
     response = client.patch(f"/v1/windows/{window['id']}", json={"team_ids": [team_id]})
     assert response.status_code == 200
@@ -414,9 +365,9 @@ def test_set_the_admitted_teams_on_a_window(
 def test_clearing_the_teams_admits_all_again(
     client: TestClient, db_session: Session
 ) -> None:
-    _login_official(client, db_session)
+    login_official(client, db_session)
     tournament_id = _create_tournament(client)
-    team_id = _create_team(db_session, tournament_id, "Southern")
+    team_id = str(make_team(db_session, uuid.UUID(tournament_id), name="Southern").id)
     window = _open_window(client, tournament_id, team_ids=[team_id])
     response = client.patch(f"/v1/windows/{window['id']}", json={"team_ids": []})
     assert response.status_code == 200
@@ -428,9 +379,9 @@ def test_clearing_the_teams_admits_all_again(
 def test_reopen_for_specific_teams_in_one_step(
     client: TestClient, db_session: Session
 ) -> None:
-    _login_official(client, db_session)
+    login_official(client, db_session)
     tournament_id = _create_tournament(client)
-    team_id = _create_team(db_session, tournament_id, "Eastern")
+    team_id = str(make_team(db_session, uuid.UUID(tournament_id), name="Eastern").id)
     window = _open_window(client, tournament_id)
     client.patch(f"/v1/windows/{window['id']}", json={"status": "closed"})
     later = (datetime.now(UTC) + timedelta(hours=1)).isoformat()
@@ -447,10 +398,12 @@ def test_reopen_for_specific_teams_in_one_step(
 def test_patch_rejects_a_team_from_another_tournament(
     client: TestClient, db_session: Session
 ) -> None:
-    _login_official(client, db_session)
+    login_official(client, db_session)
     tournament_id = _create_tournament(client)
     other_tournament_id = _create_tournament(client)
-    other_team_id = _create_team(db_session, other_tournament_id, "Stranger")
+    other_team_id = str(
+        make_team(db_session, uuid.UUID(other_tournament_id), name="Stranger").id
+    )
     window = _open_window(client, tournament_id)
     response = client.patch(
         f"/v1/windows/{window['id']}", json={"team_ids": [other_team_id]}
@@ -461,7 +414,7 @@ def test_patch_rejects_a_team_from_another_tournament(
 def test_teams_on_a_missing_window_is_404(
     client: TestClient, db_session: Session
 ) -> None:
-    _login_official(client, db_session)
+    login_official(client, db_session)
     response = client.get(f"/v1/windows/{uuid.uuid4()}/teams")
     assert response.status_code == 404
 
@@ -469,9 +422,9 @@ def test_teams_on_a_missing_window_is_404(
 def test_delete_a_window_that_has_not_opened(
     client: TestClient, db_session: Session
 ) -> None:
-    _login_official(client, db_session)
+    login_official(client, db_session)
     tournament_id = _create_tournament(client)
-    team_id = _create_team(db_session, tournament_id, "Northern")
+    team_id = str(make_team(db_session, uuid.UUID(tournament_id), name="Northern").id)
     window = _open_window(
         client, tournament_id, opens_at=_OPENS_AT.isoformat(), team_ids=[team_id]
     )
@@ -483,7 +436,7 @@ def test_delete_a_window_that_has_not_opened(
 def test_deleting_an_opened_window_is_409(
     client: TestClient, db_session: Session
 ) -> None:
-    _login_official(client, db_session)
+    login_official(client, db_session)
     tournament_id = _create_tournament(client)
     window = _open_window(client, tournament_id)
     response = client.delete(f"/v1/windows/{window['id']}")
@@ -494,7 +447,7 @@ def test_deleting_an_opened_window_is_409(
 def test_delete_a_missing_window_is_404(
     client: TestClient, db_session: Session
 ) -> None:
-    _login_official(client, db_session)
+    login_official(client, db_session)
     response = client.delete(f"/v1/windows/{uuid.uuid4()}")
     assert response.status_code == 404
 
@@ -502,7 +455,7 @@ def test_delete_a_missing_window_is_404(
 def test_delete_without_the_official_role_is_forbidden(
     client: TestClient, db_session: Session
 ) -> None:
-    _login_plain(client, db_session)
+    login_plain(client, db_session)
     response = client.delete(f"/v1/windows/{uuid.uuid4()}")
     assert response.status_code == 403
 
@@ -510,7 +463,7 @@ def test_delete_without_the_official_role_is_forbidden(
 def test_open_a_window_with_a_description(
     client: TestClient, db_session: Session
 ) -> None:
-    _login_official(client, db_session)
+    login_official(client, db_session)
     tournament_id = _create_tournament(client)
     window = _open_window(client, tournament_id, description="  Semi-finals  ")
     assert window["description"] == "Semi-finals"
@@ -521,7 +474,7 @@ def test_open_a_window_with_a_description(
 def test_a_description_over_100_characters_is_rejected(
     client: TestClient, db_session: Session
 ) -> None:
-    _login_official(client, db_session)
+    login_official(client, db_session)
     tournament_id = _create_tournament(client)
     response = client.post(
         f"/v1/tournaments/{tournament_id}/windows", json={"description": "x" * 101}
@@ -532,7 +485,7 @@ def test_a_description_over_100_characters_is_rejected(
 def test_change_keep_and_remove_a_description(
     client: TestClient, db_session: Session
 ) -> None:
-    _login_official(client, db_session)
+    login_official(client, db_session)
     tournament_id = _create_tournament(client)
     window = _open_window(client, tournament_id, description="Semi-finals")
     url = f"/v1/windows/{window['id']}"
@@ -549,7 +502,7 @@ def test_change_keep_and_remove_a_description(
 def test_a_changed_description_is_trimmed_and_limited(
     client: TestClient, db_session: Session
 ) -> None:
-    _login_official(client, db_session)
+    login_official(client, db_session)
     tournament_id = _create_tournament(client)
     window = _open_window(client, tournament_id, description="Semi-finals")
     url = f"/v1/windows/{window['id']}"
@@ -560,9 +513,9 @@ def test_a_changed_description_is_trimmed_and_limited(
 def test_a_closed_window_can_only_be_reopened(
     client: TestClient, db_session: Session
 ) -> None:
-    _login_official(client, db_session)
+    login_official(client, db_session)
     tournament_id = _create_tournament(client)
-    team_id = _create_team(db_session, tournament_id, "Northern")
+    team_id = str(make_team(db_session, uuid.UUID(tournament_id), name="Northern").id)
     window = _open_window(client, tournament_id, description="Semi-finals")
     url = f"/v1/windows/{window['id']}"
     client.patch(url, json={"status": "closed"})
