@@ -151,7 +151,7 @@ flowchart TD
 ## Major Technical Decisions
 
 - **No matchup stored.** The system never records which Team plays which. Each lineup is checked against its own Team's Approved Team List, which keeps the system complementary to Tournament Software. There is no Tie entity and no Tie Sheet.
-- **Lineup Window as the submission window.** Submissions are gated by a Lineup Window an official opens, rather than fixed deadlines, because the draw is not known far ahead and Ties can overrun. The Lineup Window closes automatically at its cut-off; closing early sets the cut-off to now, so the cut-off alone decides whether a Lineup Window is open. The official can extend the cut-off, or reopen the Lineup Window for chosen teams with a new one.
+- **Lineup Window as the submission window.** Submissions are gated by a Lineup Window an official opens, rather than fixed deadlines, because the draw is not known far ahead and Ties can overrun. Every Lineup Window has an opening time and a cut-off, both required when it is opened. The Lineup Window closes automatically at its cut-off; closing early sets the cut-off to now, so the cut-off alone decides whether a Lineup Window is open. The official can extend the cut-off, or reopen the Lineup Window for chosen teams with a new one.
 - **Access details for team login.** Teams authenticate with access details scoped to their own team and submissions; officials and associations use accounts.
 - **Phased delivery, Phase B first.** Teams, access details, and Approved Team Lists are seeded for the first release; Phase A later produces the same data against the same model, so nothing in the Phase B flow changes when Phase A arrives.
 - **Shared Rules Engine.** One pure rules engine powers both live and official validation, so users see the same rules while building as at the official check. The rules it enforces are listed as testable statements in [rules.md](rules.md).
@@ -426,6 +426,7 @@ Failing check (a Phase B example):
 - Domain validation failures are returned as structured validation results rather than API errors.
 - Submission conflicts and submissions to a closed Lineup Window return `409 Conflict`.
 - Submissions will carry an idempotency key, so a retry after an unclear result returns the original outcome rather than creating a second version. For now, an unchanged resubmission returns the current version with `200` (R-32).
+- Opening a Lineup Window without an opening time or a cut-off, or setting a cut-off that is not after the opening time or not in the future, returns `422 Unprocessable Content`.
 - Closing a Lineup Window that has not opened, deleting one that has, or changing a closed Lineup Window other than by reopening it returns `409 Conflict`.
 
 ## Frontend Architecture

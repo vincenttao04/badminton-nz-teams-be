@@ -251,6 +251,7 @@ As a Technical Official, I want to open a Lineup Window for a wave of Ties and c
 **Acceptance criteria**
 
 - Given a wave of Ties is known, I can open a Lineup Window, and teams can submit their lineups while it is open.
+- Given I open a Lineup Window, I must set its opening time and a cut-off after it; leaving either empty is rejected.
 - Given that a Lineup Window is open, it closes automatically at its cut-off, and I can close it earlier; after it closes the system accepts no further submissions.
 - Given a Lineup Window closes, each team's latest lineup and its check on submission are the record.
 - Given I open a Lineup Window, I can add an optional one-line description, which teams also see.
