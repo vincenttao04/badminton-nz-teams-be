@@ -9,19 +9,19 @@ from app.models.enums import Event, LineupStatus, enum_column
 
 
 class TieLineup(Base, table=True):
-    """A team's lineup submitted into a round slot.
+    """A team's lineup submitted into a Lineup Window.
     Each submission is a new, immutable row; the latest is in effect."""
 
     __table_args__ = (
         UniqueConstraint(
-            "round_slot_id",
+            "lineup_window_id",
             "team_id",
             "version",
-            name="uq_lineup_version_per_team_per_slot",
+            name="uq_lineup_version_per_team_per_window",
         ),
     )
 
-    round_slot_id: uuid.UUID = Field(foreign_key="roundslot.id", index=True)
+    lineup_window_id: uuid.UUID = Field(foreign_key="lineupwindow.id", index=True)
     team_id: uuid.UUID = Field(foreign_key="team.id", index=True)
     version: int = Field(ge=1)
     status: LineupStatus = Field(

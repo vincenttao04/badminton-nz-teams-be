@@ -16,14 +16,14 @@ Domain terms for the Badminton New Zealand Team Events system. This file is the 
 | Tie | A contest between two Teams, decided across a set number of Matches in each Event. A domain term only: the system does not model the matchup (which Team plays which); that stays in Tournament Software. |
 | Match | A single contest between two Players or Pairs within a Tie. |
 | Tie Format | How many Matches each Event has in a Tie. Varies by tournament. |
-| Round Slot | A submission window a Technical Official opens for a wave of Ties that start together. Teams submit their Tie Lineups while it is open; it closes automatically at a cut-off the official sets, or earlier if the official closes it. The official can extend the cut-off, or reopen the slot for chosen teams with a new cut-off, when a Tie runs late. Slots replace fixed per-Tie deadlines, because the draw is not known far ahead. |
+| Lineup Window | A submission window a Technical Official opens for a wave of Ties that start together. Every Lineup Window has an opening time and a cut-off, both set when the official opens it, and admits only the teams the official chooses, at least one. Teams submit their Tie Lineups while it is open; it closes automatically at the cut-off, or earlier if the official closes it. The official can extend the cut-off, or reopen the Lineup Window for chosen teams with a new cut-off, when a Tie runs late. Lineup Windows replace fixed per-Tie deadlines, because the draw is not known far ahead. Formerly called Round Slot. |
 | Access Details | The credential a Team uses to sign in and submit, scoped to that Team's own submissions. Issued per Team by a Technical Official, and reissued by an official if lost. A deliberately non-technical term; the concrete mechanism is decided in code. |
 | Ranked Team List | The ordered list submitted before the tournament. It states the Position each player or pair is eligible to play. Checked against Player Points and by other Associations, then approved by the Referee. (Phase A.) |
 | Approved Team List | A Ranked Team List approved by the Referee. The reference the Tie Lineup check runs against. It is a state of the Ranked Team List (`approval_status`), not a separate record. In the first release it is seeded; in Phase A it is produced by the approval flow. |
 | Tie Lineup | The selection a Team submits for one Tie, drawn from its Approved Team List. |
 | Protest | A challenge one Association raises against another Team's Ranked Team List before the tournament, for not following the ranking rules. (Phase A.) |
 | Referee | Checks lists and lineups and approves them. In Phase A, approves protest adjustments. |
-| Technical Officials | Open and close round slots, receive submissions, review and copy approved lineups into Tournament Software, run the tournament, and resolve issues on the day. |
+| Technical Officials | Open and close Lineup Windows, receive submissions, review and copy approved lineups into Tournament Software, run the tournament, and resolve issues on the day. |
 | Snapshot | A frozen, versioned copy of Player Points imported from Tournament Software. Checks read the snapshot in force rather than the live source, so validation is fast and reproducible. A snapshot is one import; the per player, per event points sit in entries that belong to it. (Phase A.) |
 | Superseded | The status of a submission that a later submission has replaced. When a new Ranked Team List or Tie Lineup version is submitted, the earlier version is marked superseded and the latest is the one in effect. |
 | Seed (seeded first release) | For the first release (Phase B), Teams, their Access Details, and their Approved Team Lists are entered directly rather than produced by Phase A. Phase A later generates the same data against the same model. |
@@ -42,4 +42,4 @@ These are real parts of the manual process but the system does not implement the
 | Term | Definition |
 | --- | --- |
 | Phase A | The pre-tournament half: Ranked Team List submission, checking against Player Points, release, protests, and Referee approval, producing the Approved Team List. The later release. |
-| Phase B | The in-tournament half: Tie Lineup submission and checking against the Approved Team List, through round slots. The first release. |
+| Phase B | The in-tournament half: Tie Lineup submission and checking against the Approved Team List, through Lineup Windows. The first release. |

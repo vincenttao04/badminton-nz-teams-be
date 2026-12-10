@@ -169,7 +169,7 @@ def update(
 
 # Teams use this list to sign in during an active tournament.
 # The list is only available during the tournament dates.
-# Officials can access it at any time, to admit teams to a slot.
+# Officials can access it at any time, to admit teams to a Lineup Window.
 # Otherwise return 404.
 @router.get("/{tournament_id}/teams")
 def list_tournament_teams(

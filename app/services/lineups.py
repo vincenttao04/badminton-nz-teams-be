@@ -20,13 +20,13 @@ from app.models import (
 from app.models.enums import Event
 from app.rules import ApprovedList, Entry, Lineup, TieFormat, check_lineup
 from app.rules.results import ValidationResult
-from app.services.slots import (
-    RoundSlotNotFoundError,
+from app.services.tournaments import get_tournament, tie_format_of
+from app.services.windows import (
+    LineupWindowNotFoundError,
     closed_reason,
-    get_slot,
+    get_window,
     team_is_admitted,
 )
-from app.services.tournaments import get_tournament, tie_format_of
 
 _SINGLES = {Event.MENS_SINGLES, Event.WOMENS_SINGLES}
 
@@ -35,13 +35,13 @@ class NoApprovedListError(Exception):
     """Raised when a team has no approved Ranked Team List to check against."""
 
 
-class SlotClosedError(Exception):
-    """Raised when a lineup is submitted while its slot is not taking
+class LineupWindowNotAcceptingError(Exception):
+    """Raised when a lineup is submitted while its window is not taking
     submissions: not open yet, or closed. The message says which."""
 
 
 class TeamNotAdmittedError(Exception):
-    """Raised when a team is not admitted to the slot it submits into."""
+    """Raised when a team is not admitted to the window it submits into."""
 
 
 class LineupShapeError(Exception):
@@ -54,7 +54,7 @@ class UnknownPlayerError(Exception):
 
 @dataclass(frozen=True)
 class Submission:
-    """The outcome of a submit: the team's current lineup in the slot, its
+    """The outcome of a submit: the team's current lineup in the window, its
     check, and whether this submit created it (False when nothing changed)."""
 
     lineup: TieLineup
@@ -202,17 +202,17 @@ def _next_version(existing: Sequence[TieLineup]) -> int:
 def _record(
     db: Session,
     team_id: uuid.UUID,
-    round_slot_id: uuid.UUID,
+    lineup_window_id: uuid.UUID,
     lineup: Lineup,
     result: ValidationResult,
 ) -> Submission:
-    """Save a checked lineup as the team's new version in the slot, superseding
+    """Save a checked lineup as the team's new version in the window, superseding
     the current one, or return the current one when nothing changed."""
     status = LineupStatus.SUBMITTED if result.ok else LineupStatus.FLAGGED
 
     existing = db.exec(
         select(TieLineup).where(
-            TieLineup.round_slot_id == round_slot_id,
+            TieLineup.lineup_window_id == lineup_window_id,
             TieLineup.team_id == team_id,
         )
     ).all()
@@ -229,7 +229,7 @@ def _record(
             db.add(row)
 
     submission = TieLineup(
-        round_slot_id=round_slot_id,
+        lineup_window_id=lineup_window_id,
         team_id=team_id,
         version=next_version,
         status=status,
@@ -253,36 +253,36 @@ def _record(
 
 
 def submit_lineup(
-    db: Session, team: Team, round_slot_id: uuid.UUID, lineup: Lineup
+    db: Session, team: Team, lineup_window_id: uuid.UUID, lineup: Lineup
 ) -> Submission:
-    """Record a team's lineup submission into an open slot.
+    """Record a team's lineup submission into an open window.
 
     Each submission is a new immutable version that supersedes the team's
-    previous one in that slot. The lineup is recorded whatever the check says:
+    previous one in that window. The lineup is recorded whatever the check says:
     a passing lineup is ``submitted``, a blocking one is ``flagged`` for the
     official to review. A lineup with the same matches as the current one
-    creates no version: the current one is returned. Rejects a slot outside its
-    open window, a team not admitted, a lineup of the wrong shape, or a team with
+    creates no version: the current one is returned. Rejects a window outside its
+    open period, a team not admitted, a lineup of the wrong shape, or a team with
     no approved list.
     """
     assert team.id is not None
-    slot = get_slot(db, round_slot_id)
-    if slot.tournament_id != team.tournament_id:
-        raise RoundSlotNotFoundError  # not this team's slot to see
-    reason = closed_reason(slot, datetime.now(UTC))
+    window = get_window(db, lineup_window_id)
+    if window.tournament_id != team.tournament_id:
+        raise LineupWindowNotFoundError  # not this team's window to see
+    reason = closed_reason(window, datetime.now(UTC))
     if reason is not None:
-        raise SlotClosedError(reason)
-    if not team_is_admitted(db, round_slot_id, team.id):
+        raise LineupWindowNotAcceptingError(reason)
+    if not team_is_admitted(db, lineup_window_id, team.id):
         raise TeamNotAdmittedError
     _enforce_shape(lineup)
     _enforce_known_players(db, lineup)
 
     result = check_team_lineup(db, team, lineup)
     try:
-        return _record(db, team.id, round_slot_id, lineup, result)
+        return _record(db, team.id, lineup_window_id, lineup, result)
     except IntegrityError:
-        # Another submit for this team and slot was saved first. Try once more
+        # Another submit for this team and window was saved first. Try once more
         # against it: the same lineup comes back unchanged, and a different one
         # becomes the next version.
         db.rollback()
-        return _record(db, team.id, round_slot_id, lineup, result)
+        return _record(db, team.id, lineup_window_id, lineup, result)

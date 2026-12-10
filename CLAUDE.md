@@ -8,7 +8,7 @@ A web application for Badminton New Zealand that digitises and validates Team Ev
 
 The work is delivered in two phases:
 
-- **Phase B, the first release.** The in-tournament Tie Lineup check. Teams submit a lineup into a round slot, the system checks it against that Team's Approved Team List and the rules, and an official reviews it and copies the approved lineup into Tournament Software.
+- **Phase B, the first release.** The in-tournament Tie Lineup check. Teams submit a lineup into a Lineup Window, the system checks it against that Team's Approved Team List and the rules, and an official reviews it and copies the approved lineup into Tournament Software.
 - **Phase A, a later release.** The pre-tournament Ranked Team List flow: submission, checking against Player Points, release, protests, and approval, producing the Approved Team List.
 
 This repository is the backend (API, domain rules, database). The frontend is a separate repository.
@@ -28,7 +28,7 @@ Full stack and the reasons behind it: [docs/technical.md](docs/technical.md#tech
 ## Key decisions in brief
 
 - **No matchup stored.** The system never records which Team plays which. Each lineup is checked against its own Team's Approved Team List. This is what keeps the system complementary to Tournament Software; there is no Tie entity and no Tie Sheet.
-- **Round slot as the submission window.** Submissions are gated by a slot an official opens, rather than fixed deadlines, because the draw is not known far ahead. It closes automatically at its cut-off (closing early sets the cut-off to now); the official can extend it, or reopen it for chosen teams with a new cut-off.
+- **Lineup Window as the submission window.** Submissions are gated by a Lineup Window an official opens, rather than fixed deadlines, because the draw is not known far ahead. It closes automatically at its cut-off (closing early sets the cut-off to now); the official can extend it, or reopen it for chosen teams with a new cut-off.
 - **Access details for team login.** Teams sign in with access details scoped to their own team and submissions; officials and associations use accounts.
 - **Phased delivery, Phase B first.** The Approved Team List (and the access details) are the seam: seeded in the first release, produced by Phase A later. Nothing in the Phase B flow changes when Phase A arrives.
 - **Shared rules engine.** One pure module powers both the live check (while building, saves nothing) and the official check (on submit), so the two can never disagree.

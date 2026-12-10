@@ -18,7 +18,7 @@ How code is written in this repository. The other docs describe *what* the syste
 ## Error handling
 
 - **Domain validation failures are not errors.** A broken rule returns a structured validation result (`ok` plus `findings`), never an exception or a 500. The result shape is in [technical.md](technical.md#validation-results); the rules are in [rules.md](rules.md).
-- **Genuine errors are handled explicitly**, not swallowed. Use a consistent error response format and standard HTTP status codes. Submission conflicts and submissions to a closed slot return `409 Conflict`.
+- **Genuine errors are handled explicitly**, not swallowed. Use a consistent error response format and standard HTTP status codes. Submission conflicts and submissions to a closed Lineup Window return `409 Conflict`.
 - Never let an unexpected exception leak internal detail to the client.
 
 ## Security
@@ -43,7 +43,7 @@ Security is not a later milestone; write it in from the first endpoint.
 Tests are the safety net that lets later changes be made confidently. Write them with the feature, not afterwards.
 
 - **The rules engine has comprehensive unit tests:** at least one per rule in [rules.md](rules.md) (by ID), plus the edge cases, covering both `block` and `flag` outcomes.
-- **The submission, versioning, and authorisation paths carry integration tests:** a closed slot rejects a submission, a resubmission supersedes the previous version, an unchanged resubmission returns the current version, and a role cannot act outside its scope.
+- **The submission, versioning, and authorisation paths carry integration tests:** a closed Lineup Window rejects a submission, a resubmission supersedes the previous version, an unchanged resubmission returns the current version, and a role cannot act outside its scope.
 - A change to a rule or a submission path is not done until its test is updated or added.
 
 ## Adding to the system

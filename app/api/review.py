@@ -6,7 +6,7 @@ from pydantic import BaseModel, ConfigDict
 
 from app.api.deps import DbSession, require_roles
 from app.models import Role, TieLineup
-from app.models.enums import Event, LineupStatus, RoundSlotStatus
+from app.models.enums import Event, LineupStatus, LineupWindowStatus
 from app.rules.results import ValidationResult
 from app.services.lineups import NoApprovedListError
 from app.services.review import (
@@ -18,11 +18,11 @@ from app.services.review import (
     flag_lineup,
     lineup_detail,
     mark_copied,
-    slot_submissions,
-    tournament_slots,
+    tournament_windows,
+    window_submissions,
 )
-from app.services.slots import RoundSlotNotFoundError, get_slot, slot_status
 from app.services.tournaments import TournamentNotFoundError
+from app.services.windows import LineupWindowNotFoundError, get_window, window_status
 
 router = APIRouter(tags=["official review"])
 
@@ -48,24 +48,24 @@ class SubmissionSummary(BaseModel):
     submitted_at: datetime | None
 
 
-class SlotSubmissionsResponse(BaseModel):
-    slot_id: uuid.UUID
-    status: RoundSlotStatus
+class LineupWindowSubmissionsResponse(BaseModel):
+    lineup_window_id: uuid.UUID
+    status: LineupWindowStatus
     submissions: list[SubmissionSummary]
 
 
-class DashboardSlot(BaseModel):
+class DashboardLineupWindow(BaseModel):
     id: uuid.UUID
     description: str | None
-    status: RoundSlotStatus
+    status: LineupWindowStatus
     opens_at: datetime
-    closes_at: datetime | None
+    closes_at: datetime
     submissions: list[SubmissionSummary]
 
 
 class DashboardResponse(BaseModel):
     tournament_id: uuid.UUID
-    slots: list[DashboardSlot]
+    windows: list[DashboardLineupWindow]
 
 
 class LineupEntryDetailResponse(BaseModel):
@@ -77,7 +77,7 @@ class LineupEntryDetailResponse(BaseModel):
 
 class LineupDetailResponse(BaseModel):
     id: uuid.UUID
-    round_slot_id: uuid.UUID
+    lineup_window_id: uuid.UUID
     team_id: uuid.UUID
     team_name: str
     version: int
@@ -122,7 +122,7 @@ def _detail_response(detail: LineupDetail) -> LineupDetailResponse:
     assert detail.team.id is not None
     return LineupDetailResponse(
         id=lineup.id,
-        round_slot_id=lineup.round_slot_id,
+        lineup_window_id=lineup.lineup_window_id,
         team_id=detail.team.id,
         team_name=detail.team.name,
         version=lineup.version,
@@ -166,18 +166,20 @@ def _conflict(exc: LineupActionError) -> HTTPException:
     return HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
 
 
-@router.get("/slots/{slot_id}/submissions", dependencies=[_require_official])
-def read_slot_submissions(slot_id: uuid.UUID, db: DbSession) -> SlotSubmissionsResponse:
+@router.get("/windows/{lineup_window_id}/submissions", dependencies=[_require_official])
+def read_window_submissions(
+    lineup_window_id: uuid.UUID, db: DbSession
+) -> LineupWindowSubmissionsResponse:
     try:
-        slot = get_slot(db, slot_id)
-    except RoundSlotNotFoundError as exc:
+        window = get_window(db, lineup_window_id)
+    except LineupWindowNotFoundError as exc:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Round slot not found"
+            status_code=status.HTTP_404_NOT_FOUND, detail="Lineup Window not found"
         ) from exc
-    return SlotSubmissionsResponse(
-        slot_id=slot_id,
-        status=slot_status(slot, datetime.now(UTC)),
-        submissions=_summaries(slot_submissions(db, slot)),
+    return LineupWindowSubmissionsResponse(
+        lineup_window_id=lineup_window_id,
+        status=window_status(window, datetime.now(UTC)),
+        submissions=_summaries(window_submissions(db, window)),
     )
 
 
@@ -186,26 +188,26 @@ def read_tournament_dashboard(
     tournament_id: uuid.UUID, db: DbSession
 ) -> DashboardResponse:
     try:
-        slots = tournament_slots(db, tournament_id)
+        windows = tournament_windows(db, tournament_id)
     except TournamentNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Tournament not found"
         ) from exc
-    dashboard_slots: list[DashboardSlot] = []
+    dashboard_windows: list[DashboardLineupWindow] = []
     now = datetime.now(UTC)
-    for slot in slots:
-        assert slot.id is not None
-        dashboard_slots.append(
-            DashboardSlot(
-                id=slot.id,
-                description=slot.description,
-                status=slot_status(slot, now),
-                opens_at=slot.opens_at,
-                closes_at=slot.closes_at,
-                submissions=_summaries(slot_submissions(db, slot)),
+    for window in windows:
+        assert window.id is not None
+        dashboard_windows.append(
+            DashboardLineupWindow(
+                id=window.id,
+                description=window.description,
+                status=window_status(window, now),
+                opens_at=window.opens_at,
+                closes_at=window.closes_at,
+                submissions=_summaries(window_submissions(db, window)),
             )
         )
-    return DashboardResponse(tournament_id=tournament_id, slots=dashboard_slots)
+    return DashboardResponse(tournament_id=tournament_id, windows=dashboard_windows)
 
 
 @router.get("/lineups/{lineup_id}", dependencies=[_require_official])

@@ -25,13 +25,13 @@ The Tie Format gives a count of Matches per Event, and a Tie Lineup fills one en
 | R-12 | A player may play at most one Match within a single Event, but may play across different Events (for example Men's Singles, Men's Doubles, and Mixed). | Automatic |
 | R-13 | The number of Matches per Event is set by the tournament's Tie Format. | Automatic |
 
-## Round slots (Phase B, first release)
+## Lineup Windows (Phase B, first release)
 
 | ID | Rule | Check type |
 | --- | --- | --- |
-| R-23 | A Tie Lineup can be submitted only while its round slot is open, from its opening time until its cut-off. A slot closes automatically at its cut-off; closing it early sets the cut-off to that moment. Once closed, submission is blocked. | Automatic (state) |
-| R-24 | A Technical Official sets each slot's cut-off and may extend it, or reopen a closed slot for chosen teams with a new cut-off in the future. A closed slot changes only by being reopened. A slot that has not opened can be deleted; once opened it can only be closed. | Automatic (state) |
-| R-25 | A round slot may be limited to specific teams; a team not included in the slot cannot submit to it. | Automatic |
+| R-23 | A Tie Lineup can be submitted only while its Lineup Window is open, from its opening time until its cut-off. A Lineup Window closes automatically at its cut-off; closing it early sets the cut-off to that moment. Once closed, submission is blocked. | Automatic (state) |
+| R-24 | Every Lineup Window has an opening time and a cut-off, both set by a Technical Official when opening it; the cut-off must fall after the opening time and in the future. The official may extend the cut-off, or reopen a closed Lineup Window for chosen teams with a new cut-off in the future. A closed Lineup Window changes only by being reopened. A Lineup Window that has not opened can be deleted; once opened it can only be closed. | Automatic (state) |
+| R-25 | A Lineup Window admits only the teams a Technical Official chooses, at least one, when opening it or changing its teams; a team not admitted cannot submit to it. A team added to the tournament later is not admitted to existing Lineup Windows. | Automatic |
 
 ## Submission and versioning (both phases)
 
@@ -77,5 +77,5 @@ The tournament's male and female player limits are optional and are set at tourn
 Never reuse these numbers. They are kept here so references do not silently resolve to a different rule.
 
 - **R-14 to R-18** — Substitution rules. Substitutions are out of the system's scope; they are handled by officials during play.
-- **R-21** — "A Tie Lineup submitted after a Tie has overrun is still accepted and marked late." Replaced by the round-slot model: submission is gated by an open slot (R-23), and overruns are handled by the official extending or reopening the slot (R-24).
-- **R-27** — "When a round slot closes, the final check runs on each team's latest lineup, and that result is the authoritative record." Retired: a slot closes automatically at its cut-off, so each lineup's check on submission is its record (R-19).
+- **R-21** — "A Tie Lineup submitted after a Tie has overrun is still accepted and marked late." Replaced by the Lineup Window model: submission is gated by an open Lineup Window (R-23), and overruns are handled by the official extending or reopening the Lineup Window (R-24).
+- **R-27** — "When a Lineup Window closes, the final check runs on each team's latest lineup, and that result is the authoritative record." Retired: a Lineup Window closes automatically at its cut-off, so each lineup's check on submission is its record (R-19).

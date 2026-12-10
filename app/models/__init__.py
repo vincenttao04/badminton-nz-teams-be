@@ -3,16 +3,16 @@ from app.models.base import Base
 from app.models.enums import (
     Event,
     LineupStatus,
+    LineupWindowStatus,
     ListStatus,
     Role,
-    RoundSlotStatus,
     enum_column,
 )
 from app.models.lineups import LineupEntry, TieLineup
 from app.models.lists import ListEntry, RankedTeamList
 from app.models.organisation import Association, Team, Tournament
 from app.models.players import Player
-from app.models.slots import RoundSlot, SlotTeam
+from app.models.windows import LineupWindow, LineupWindowTeam
 
 __all__ = [
     "Association",
@@ -21,15 +21,15 @@ __all__ = [
     "Event",
     "LineupEntry",
     "LineupStatus",
+    "LineupWindow",
+    "LineupWindowStatus",
+    "LineupWindowTeam",
     "ListEntry",
     "ListStatus",
     "Player",
     "RankedTeamList",
     "Role",
     "RoleAssignment",
-    "RoundSlot",
-    "RoundSlotStatus",
-    "SlotTeam",
     "TieLineup",
     "Team",
     "Tournament",

@@ -8,11 +8,12 @@ Author: Vincent Tao.
 
 ## Versioning
 
-| Date              | Author      | Rationale                                                                                                                                                                                      |
-| ----------------- | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 23 September 2026 | Vincent Tao | Solution Outline initial draft.                                                                                                                                                                |
-| 28 September 2026 | Vincent Tao | Technical Design and Implementation initial drafts.                                                                                                                                            |
-| 24 October 2026   | Vincent Tao | Rescoped around the Phase B first release: round slots, access details, the seed, no matchup or Tie Sheet, no substitutions, manual copy into Tournament Software, and resequenced milestones. |
+| Date              | Author      | Rationale                                                                                                                                                                                         |
+| ----------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 23 September 2026 | Vincent Tao | Solution Outline initial draft.                                                                                                                                                                   |
+| 28 September 2026 | Vincent Tao | Technical Design and Implementation initial drafts.                                                                                                                                               |
+| 24 October 2026   | Vincent Tao | Rescoped around the Phase B first release: Lineup Windows, access details, the seed, no matchup or Tie Sheet, no substitutions, manual copy into Tournament Software, and resequenced milestones. |
+| 9 December 2026   | Vincent Tao | Renamed Round Slot to Lineup Window.                                                                                                                                                              |
 
 ---
 
@@ -54,7 +55,7 @@ flowchart TD
 
 ## System Design
 
-The backend is organised around a shared rules engine. Round slots and submissions are the core Phase B modules; Player Points and protests belong to Phase A.
+The backend is organised around a shared rules engine. Lineup Windows and submissions are the core Phase B modules; Player Points and protests belong to Phase A.
 
 ```mermaid
 flowchart TD
@@ -66,7 +67,7 @@ flowchart TD
     API["API layer (Auth and RBAC)"]
 
     subgraph Backend["Backend: FastAPI"]
-        SLOT["Round Slots (Phase B)"]
+        WINDOW["Lineup Windows (Phase B)"]
         SUB["Submissions"]
         RE["Rules Engine (validation core)"]
         LP["Player Points (Phase A)"]
@@ -81,7 +82,7 @@ flowchart TD
 
     TUI --> API
     OUI --> API
-    API --> SLOT
+    API --> WINDOW
     API --> SUB
     SUB -->|validate| RE
     Backend --> DB
@@ -90,7 +91,7 @@ flowchart TD
 ### Major Components
 
 - **Rules Engine (shared):** the pure validation core for the live and official checks. The Phase B rules check a lineup against the Approved Team List (on the list, one Match per Event, relative order). The Phase A rules check a Ranked Team List against Player Points. The rules are in [rules.md](rules.md).
-- **Round Slots (Phase B):** the submission windows an official opens and closes, with an official-set cut-off they can extend or reopen, and the teams allowed to submit into them.
+- **Lineup Windows (Phase B):** the submission windows an official opens and closes, with an official-set cut-off they can extend or reopen, and the teams allowed to submit into them.
 - **Submissions (shared):** drafts, immutable submitted versions, status, and approval, for both Tie Lineups and Ranked Team Lists.
 - **Audit (shared):** records significant business actions, append-only.
 - **Player Points (Phase A):** imports Player Points from Tournament Software and maintains versioned snapshots.
@@ -109,11 +110,11 @@ These are the target workflows the system implements, replacing the manual curre
 
 ```mermaid
 flowchart TD
-    A["Official opens a round slot"]:::manual --> B["Team builds Tie Lineup from the Approved Team List"]:::manual
+    A["Official opens a Lineup Window"]:::manual --> B["Team builds Tie Lineup from the Approved Team List"]:::manual
     B --> C["System live-checks against the Approved Team List and rules"]:::auto
     C --> D["Team Manager submits the lineup"]:::manual
     D -->|"resubmit until the cut-off"| B
-    D --> E["Slot closes at its cut-off, or when the official closes it early"]:::auto
+    D --> E["Lineup Window closes at its cut-off, or when the official closes it early"]:::auto
     E --> F["Official reviews each team's latest lineup and its check"]:::manual
     F --> G["Official copies the lineups into Tournament Software"]:::manual
 
@@ -121,7 +122,7 @@ flowchart TD
     classDef manual fill:#dbe9fb,stroke:#1565c0,color:#000
 ```
 
-Officials can extend a slot's cut-off, reopen it for chosen teams with a new cut-off when a Tie runs late, or delete a slot that has not opened; these exception paths are not shown in the main flow.
+Officials can extend a Lineup Window's cut-off, reopen it for chosen teams with a new cut-off when a Tie runs late, or delete a Lineup Window that has not opened; these exception paths are not shown in the main flow.
 
 ### Phase A: Ranked Team List (later release)
 
@@ -150,7 +151,7 @@ flowchart TD
 ## Major Technical Decisions
 
 - **No matchup stored.** The system never records which Team plays which. Each lineup is checked against its own Team's Approved Team List, which keeps the system complementary to Tournament Software. There is no Tie entity and no Tie Sheet.
-- **Round slot as the submission window.** Submissions are gated by a slot an official opens, rather than fixed deadlines, because the draw is not known far ahead and Ties can overrun. The slot closes automatically at its cut-off; closing early sets the cut-off to now, so the cut-off alone decides whether a slot is open. The official can extend the cut-off, or reopen the slot for chosen teams with a new one.
+- **Lineup Window as the submission window.** Submissions are gated by a Lineup Window an official opens, rather than fixed deadlines, because the draw is not known far ahead and Ties can overrun. Every Lineup Window has an opening time and a cut-off, both required when it is opened. The Lineup Window closes automatically at its cut-off; closing early sets the cut-off to now, so the cut-off alone decides whether a Lineup Window is open. The official can extend the cut-off, or reopen the Lineup Window for chosen teams with a new one.
 - **Access details for team login.** Teams authenticate with access details scoped to their own team and submissions; officials and associations use accounts.
 - **Phased delivery, Phase B first.** Teams, access details, and Approved Team Lists are seeded for the first release; Phase A later produces the same data against the same model, so nothing in the Phase B flow changes when Phase A arrives.
 - **Shared Rules Engine.** One pure rules engine powers both live and official validation, so users see the same rules while building as at the official check. The rules it enforces are listed as testable statements in [rules.md](rules.md).
@@ -169,13 +170,13 @@ flowchart TD
 erDiagram
     Association ||--o{ Team : "enters"
     Tournament ||--o{ Team : "includes"
-    Tournament ||--o{ RoundSlot : "holds"
+    Tournament ||--o{ LineupWindow : "holds"
     User ||--o| Team : "coaches"
     User ||--o| Team : "manages"
     User ||--o{ RoleAssignment : "has"
-    RoundSlot ||--o{ SlotTeam : "admits"
-    Team ||--o{ SlotTeam : "in"
-    RoundSlot ||--o{ TieLineup : "collects"
+    LineupWindow ||--|{ LineupWindowTeam : "admits"
+    Team ||--o{ LineupWindowTeam : "in"
+    LineupWindow ||--o{ TieLineup : "collects"
     Team ||--o{ TieLineup : "submits"
     TieLineup ||--o{ LineupEntry : "contains"
     Player ||--o{ LineupEntry : "picked in"
@@ -221,21 +222,21 @@ erDiagram
         int coach_id FK
         int manager_id FK
     }
-    RoundSlot {
+    LineupWindow {
         int id PK
         int tournament_id FK
         string description
         datetime opens_at
         datetime closes_at
     }
-    SlotTeam {
+    LineupWindowTeam {
         int id PK
-        int round_slot_id FK
+        int lineup_window_id FK
         int team_id FK
     }
     TieLineup {
         int id PK
-        int round_slot_id FK
+        int lineup_window_id FK
         int team_id FK
         int version
         string status
@@ -293,7 +294,7 @@ erDiagram
 
 The attribute types above are indicative; the concrete types (including whether identifiers are integer or UUID) are decided in the SQLModel models and the migration.
 
-- **No matchup is stored.** There is no Tie entity: the Round Slot is the submission window, and a Tie Lineup belongs to a Round Slot and a Team. A Round Slot can be limited to specific teams through SlotTeam, which backs the selective-gating stories (US-41, US-42); a slot with no SlotTeam rows admits every team.
+- **No matchup is stored.** There is no Tie entity: the Lineup Window is the submission window, and a Tie Lineup belongs to a Lineup Window and a Team. A Lineup Window can be limited to specific teams through LineupWindowTeam, which backs the selective-gating stories (US-41, US-42). Every Lineup Window lists the teams it admits, at least one; a team without a row cannot submit, so a team added to the tournament later is not admitted.
 - **A list or lineup's ordered contents are rows.** ListEntry and LineupEntry hold the players and pairs at each event and position; a `partner_id` marks a Doubles or Mixed pair (null for Singles). `justification` on ListEntry records a Doubles or Mixed deviation (Phase A).
 - **An event is one of five disciplines:** Men's Singles, Women's Singles, Men's Doubles, Women's Doubles, and Mixed Doubles. `Tournament.tie_format` is structured (a count of Matches per event, in any combination) rather than a plain string, and a Tie Lineup fills one entry per (event, position) slot the format defines.
 - **Team composition is Phase A.** `Player.sex`, the optional `Tournament.min_male`, `max_male`, `min_female` and `max_female` limits, and the per-event `PlayerPoints.event` support the roster rules built in Phase A (a player is listed only in events for their sex, a Mixed pair is one male and one female, and the roster respects the tournament's male and female limits; see [rules.md](rules.md)). Phase B inherits correct entries from the Approved Team List and does not check sex.
@@ -309,7 +310,7 @@ The attribute types above are indicative; the concrete types (including whether 
 
 - REST over HTTPS using FastAPI, served under a `/v1` prefix.
 - Live checks do not persist changes; submission creates an immutable version and runs the check. Draft autosave comes later.
-- In Phase B, a lineup can be submitted only while its round slot is open; a closed slot rejects further submissions.
+- In Phase B, a lineup can be submitted only while its Lineup Window is open; a closed Lineup Window rejects further submissions.
 
 ### Endpoints
 
@@ -341,25 +342,25 @@ The attribute types above are indicative; the concrete types (including whether 
 | CRUD       | `/v1/role-assignments`           | Manage role assignments                    |
 | GET        | `/v1/players`                    | Retrieve players                           |
 
-#### Phase B: Round Slots and Tie Lineup
+#### Phase B: Lineup Windows and Tie Lineup
 
-| Method    | Endpoint                     | Purpose                                                          |
-| --------- | ---------------------------- | ---------------------------------------------------------------- |
-| GET, POST | `/v1/tournaments/{id}/slots` | List and open round slots                                        |
-| GET       | `/v1/slots/{id}`             | View a slot                                                      |
-| PATCH     | `/v1/slots/{id}`             | Close, reopen, extend, set teams, or edit the description        |
-| DELETE    | `/v1/slots/{id}`             | Delete a slot that has not opened                                |
-| GET       | `/v1/slots/{id}/teams`       | Teams a slot admits                                              |
-| GET       | `/v1/slots/{id}/submissions` | Every team's latest lineup in a slot                             |
-| GET       | `/v1/lineup/context`         | Tie Format and the team's Approved Team List                     |
-| POST      | `/v1/lineup/check`           | Run live validation                                              |
-| POST      | `/v1/lineup/submit`          | Submit and run validation                                        |
-| GET       | `/v1/lineup/slots`           | Slots a team can submit to                                       |
-| GET       | `/v1/lineup/slots/{id}`      | A team's current lineup in a slot                                |
-| GET       | `/v1/lineups/{id}`           | A lineup with its check                                          |
-| POST      | `/v1/lineups/{id}/approve`   | Approve lineup (not used by the UI yet)                          |
-| POST      | `/v1/lineups/{id}/flag`      | Flag lineup (not used by the UI yet)                             |
-| POST      | `/v1/lineups/{id}/copied`    | Mark as copied into Tournament Software (not used by the UI yet) |
+| Method    | Endpoint                       | Purpose                                                          |
+| --------- | ------------------------------ | ---------------------------------------------------------------- |
+| GET, POST | `/v1/tournaments/{id}/windows` | List and open Lineup Windows                                     |
+| GET       | `/v1/windows/{id}`             | View a Lineup Window                                             |
+| PATCH     | `/v1/windows/{id}`             | Close, reopen, extend, set teams, or edit the description        |
+| DELETE    | `/v1/windows/{id}`             | Delete a Lineup Window that has not opened                       |
+| GET       | `/v1/windows/{id}/teams`       | Teams a Lineup Window admits                                     |
+| GET       | `/v1/windows/{id}/submissions` | Every team's latest lineup in a Lineup Window                    |
+| GET       | `/v1/lineup/context`           | Tie Format and the team's Approved Team List                     |
+| POST      | `/v1/lineup/check`             | Run live validation                                              |
+| POST      | `/v1/lineup/submit`            | Submit and run validation                                        |
+| GET       | `/v1/lineup/windows`           | Lineup Windows a team can submit to                              |
+| GET       | `/v1/lineup/windows/{id}`      | A team's current lineup in a Lineup Window                       |
+| GET       | `/v1/lineups/{id}`             | A lineup with its check                                          |
+| POST      | `/v1/lineups/{id}/approve`     | Approve lineup (not used by the UI yet)                          |
+| POST      | `/v1/lineups/{id}/flag`        | Flag lineup (not used by the UI yet)                             |
+| POST      | `/v1/lineups/{id}/copied`      | Mark as copied into Tournament Software (not used by the UI yet) |
 
 #### Phase A: Ranked Team List
 
@@ -423,9 +424,11 @@ Failing check (a Phase B example):
 
 - The API uses a consistent error response format and standard HTTP status codes.
 - Domain validation failures are returned as structured validation results rather than API errors.
-- Submission conflicts and submissions to a closed slot return `409 Conflict`.
+- Submission conflicts and submissions to a closed Lineup Window return `409 Conflict`.
 - Submissions will carry an idempotency key, so a retry after an unclear result returns the original outcome rather than creating a second version. For now, an unchanged resubmission returns the current version with `200` (R-32).
-- Closing a slot that has not opened, deleting one that has, or changing a closed slot other than by reopening it returns `409 Conflict`.
+- Opening a Lineup Window without an opening time or a cut-off, or setting a cut-off that is not after the opening time or not in the future, returns `422 Unprocessable Content`.
+- Opening a Lineup Window without admitted teams, or changing its teams to none, returns `422 Unprocessable Content`.
+- Closing a Lineup Window that has not opened, deleting one that has, or changing a closed Lineup Window other than by reopening it returns `409 Conflict`.
 
 ## Frontend Architecture
 
@@ -433,24 +436,24 @@ Failing check (a Phase B example):
 
 The application uses the Next.js App Router with role-protected routes.
 
-| Area                             | Route                                                                              |
-| -------------------------------- | ---------------------------------------------------------------------------------- |
-| Authentication                   | `/login`, `/team/login`, `/team/login/[tournamentId]` (`/recover`, `/reset` later) |
-| Tournament, Dashboard            | `/tournaments`, `/tournaments/[id]`                                                |
-| Round Slot (Phase B)             | `/tournaments/[id]/slots/[slotId]`                                                 |
-| Lineup review (Phase B)          | `/lineups/[lineupId]`                                                              |
-| Team slots and builder (Phase B) | `/team`, `/team/slots/[slotId]/lineup`                                             |
-| Ranked Team List (Phase A)       | `/tournaments/[id]/lists/[teamId]`                                                 |
-| Review and Protest (Phase A)     | `/tournaments/[id]/lists`                                                          |
-| Administration                   | `/admin`                                                                           |
+| Area                                      | Route                                                                              |
+| ----------------------------------------- | ---------------------------------------------------------------------------------- |
+| Authentication                            | `/login`, `/team/login`, `/team/login/[tournamentId]` (`/recover`, `/reset` later) |
+| Tournament, Dashboard                     | `/tournaments`, `/tournaments/[id]`                                                |
+| Lineup Window (Phase B)                   | `/tournaments/[id]/windows/[lineupWindowId]`                                       |
+| Lineup review (Phase B)                   | `/lineups/[lineupId]`                                                              |
+| Team Lineup Windows and builder (Phase B) | `/team`, `/team/windows/[lineupWindowId]/lineup`                                   |
+| Ranked Team List (Phase A)                | `/tournaments/[id]/lists/[teamId]`                                                 |
+| Review and Protest (Phase A)              | `/tournaments/[id]/lists`                                                          |
+| Administration                            | `/admin`                                                                           |
 
 ### Component Structure
 
-The frontend is organised into feature modules: Tournaments, Round Slots, Tie Lineups, Ranked Team Lists (Phase A), Protests (Phase A), and Administration. The Ranked Team List and Tie Lineup builders share reusable components for position editing, validation findings, and submission status.
+The frontend is organised into feature modules: Tournaments, Lineup Windows, Tie Lineups, Ranked Team Lists (Phase A), Protests (Phase A), and Administration. The Ranked Team List and Tie Lineup builders share reusable components for position editing, validation findings, and submission status.
 
 ### State Management
 
-- **Server state:** TanStack Query for API data, caching, and refetching. Officials' pages refetch every 30 seconds while a slot is open and as a cut-off passes, and stop once every slot is closed.
+- **Server state:** TanStack Query for API data, caching, and refetching. Officials' pages refetch every 30 seconds while a Lineup Window is open and as a cut-off passes, and stop once every Lineup Window is closed.
 - **Local state:** React state for builder interactions.
 - **Draft persistence (later):** drafts autosave to the backend and are mirrored locally to reduce data loss during connection interruptions.
 - **Authentication state:** derived from the server-side session cookie.
@@ -485,7 +488,7 @@ See [conventions.md](conventions.md) for how these are applied at the code level
 The audit log records significant business actions rather than individual API requests. The following are recorded:
 
 - **Submission:** a Ranked Team List or Tie Lineup is submitted, with who submitted it.
-- **Round Slot:** a slot is opened, closed, reopened, or extended, with who did it.
+- **Lineup Window:** a Lineup Window is opened, closed, reopened, or extended, with who did it.
 - **Approval:** a Ranked Team List or Tie Lineup is approved, with who approved it.
 - **Copy to Tournament Software:** an approved lineup is marked copied, with who copied it.
 - **Release (Phase A):** a Ranked Team List is released to associations.
@@ -540,7 +543,7 @@ The deployment pipeline runs automated tests, runs linting and type checks, buil
 
 - **Unit:** the rules engine receives comprehensive unit tests covering the individual Phase B and Phase A domain rules and edge cases.
 - **Integration:** API endpoints, database operations, authentication and authorisation, submission and versioning workflows, and Player Points ingestion (Phase A).
-- **End-to-end:** Phase B, a Tie Lineup from an open round slot through submission, checking, review, and copy; Phase A (later), a Ranked Team List from draft to approval, and the protest workflow.
+- **End-to-end:** Phase B, a Tie Lineup from an open Lineup Window through submission, checking, review, and copy; Phase A (later), a Ranked Team List from draft to approval, and the protest workflow.
 - **User acceptance:** the complete system is tested with tournament officials in staging before production.
 
 ## Delivery Plan
@@ -557,13 +560,13 @@ flowchart LR
 
 ### Milestones
 
-| Milestone                              | Deliverable                                                                                                                                                                                                                          |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| M1: Foundation                         | Repositories, local database, CI, schema and migrations, the Phase B rules engine, tournament setup, sign-in with access details, and the first-release seed of teams, access details, and Approved Team Lists.                      |
-| M2: Phase B end-to-end                 | Round slots (open, close, reopen, extend, and selective teams), Tie Lineup building, live checks, submission, and the official review and copy into Tournament Software, plus the shared builder and usability foundation. |
-| M3: Hardening                          | Security, testing, monitoring, reliability, backups, and staging testing.                                                                                                                                                            |
-| M4: First-release launch               | Production deployment, final user acceptance testing, and the manual fallback. This launches the Phase B first release.                                                                                                              |
-| M5: Phase A end-to-end (later release) | Player Points, Ranked Team List building, live checks, submission, release, protest, and approval, replacing the seed. Reuses the hardening and deployment pipeline from M3 and M4.                                                  |
+| Milestone                              | Deliverable                                                                                                                                                                                                                   |
+| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| M1: Foundation                         | Repositories, local database, CI, schema and migrations, the Phase B rules engine, tournament setup, sign-in with access details, and the first-release seed of teams, access details, and Approved Team Lists.               |
+| M2: Phase B end-to-end                 | Lineup Windows (open, close, reopen, extend, and selective teams), Tie Lineup building, live checks, submission, and the official review and copy into Tournament Software, plus the shared builder and usability foundation. |
+| M3: Hardening                          | Security, testing, monitoring, reliability, backups, and staging testing.                                                                                                                                                     |
+| M4: First-release launch               | Production deployment, final user acceptance testing, and the manual fallback. This launches the Phase B first release.                                                                                                       |
+| M5: Phase A end-to-end (later release) | Player Points, Ranked Team List building, live checks, submission, release, protest, and approval, replacing the seed. Reuses the hardening and deployment pipeline from M3 and M4.                                           |
 
 ### External Dependencies
 

@@ -7,8 +7,8 @@ from sqlmodel import Session, col, select
 from app.models import (
     LineupEntry,
     LineupStatus,
+    LineupWindow,
     Player,
-    RoundSlot,
     Team,
     TieLineup,
 )
@@ -16,8 +16,8 @@ from app.models.enums import Event
 from app.rules import Entry, Lineup
 from app.rules.results import ValidationResult
 from app.services.lineups import check_team_lineup
-from app.services.slots import list_admitted_teams
 from app.services.tournaments import get_tournament
+from app.services.windows import list_admitted_teams
 
 # Canonical event order (as a tie is laid out), not the stored string order.
 _EVENT_ORDER = {event: index for index, event in enumerate(Event)}
@@ -33,7 +33,8 @@ class LineupActionError(Exception):
 
 @dataclass(frozen=True)
 class TeamSubmission:
-    """Team in a slot: whether the slot admits it, and its latest submission, if any."""
+    """Team in a window: whether the window admits it, and its latest submission,
+    if any."""
 
     team: Team
     admitted: bool
@@ -57,13 +58,13 @@ class LineupDetail:
 
 
 def latest_lineup(
-    db: Session, slot_id: uuid.UUID, team_id: uuid.UUID
+    db: Session, lineup_window_id: uuid.UUID, team_id: uuid.UUID
 ) -> TieLineup | None:
-    """The team's current (non-superseded) lineup in a slot, if any."""
+    """The team's current (non-superseded) lineup in a window, if any."""
     statement = (
         select(TieLineup)
         .where(
-            TieLineup.round_slot_id == slot_id,
+            TieLineup.lineup_window_id == lineup_window_id,
             TieLineup.team_id == team_id,
             TieLineup.status != LineupStatus.SUPERSEDED,
         )
@@ -96,15 +97,15 @@ def _recheck(db: Session, team: Team, entries: list[LineupEntry]) -> ValidationR
     return check_team_lineup(db, team, lineup)
 
 
-def slot_submissions(db: Session, slot: RoundSlot) -> list[TeamSubmission]:
-    """Every team in a slot, by name, with whether the slot admits it and its latest
-    submission. A team taken off the slot keeps its submission, so no lineup is
-    hidden."""
-    assert slot.id is not None
-    allowlist = {team.id for team in list_admitted_teams(db, slot.id)}
+def window_submissions(db: Session, window: LineupWindow) -> list[TeamSubmission]:
+    """Every team in a window, by name, with whether the window admits it and its
+    latest submission. A team taken off the window keeps its submission, so no
+    lineup is hidden."""
+    assert window.id is not None
+    allowlist = {team.id for team in list_admitted_teams(db, window.id)}
     teams = db.exec(
         select(Team)
-        .where(Team.tournament_id == slot.tournament_id)
+        .where(Team.tournament_id == window.tournament_id)
         .order_by(col(Team.name))
     ).all()
     submissions: list[TeamSubmission] = []
@@ -113,21 +114,22 @@ def slot_submissions(db: Session, slot: RoundSlot) -> list[TeamSubmission]:
         submissions.append(
             TeamSubmission(
                 team=team,
-                # An empty allowlist admits every team.
-                admitted=not allowlist or team.id in allowlist,
-                lineup=latest_lineup(db, slot.id, team.id),
+                admitted=team.id in allowlist,
+                lineup=latest_lineup(db, window.id, team.id),
             )
         )
     return submissions
 
 
-def tournament_slots(db: Session, tournament_id: uuid.UUID) -> list[RoundSlot]:
-    """Every slot in a tournament, earliest opened first. Validates the id."""
+def tournament_windows(db: Session, tournament_id: uuid.UUID) -> list[LineupWindow]:
+    """Every window in a tournament, earliest opened first. Validates the id."""
     get_tournament(db, tournament_id)
     statement = (
-        select(RoundSlot)
-        .where(RoundSlot.tournament_id == tournament_id)
-        .order_by(col(RoundSlot.opens_at))
+        select(LineupWindow)
+        .where(LineupWindow.tournament_id == tournament_id)
+        # Windows that open together keep the order they were set up in
+        # (ids are time-ordered), so their numbers never swap.
+        .order_by(col(LineupWindow.opens_at), col(LineupWindow.id))
     )
     return list(db.exec(statement).all())
 
