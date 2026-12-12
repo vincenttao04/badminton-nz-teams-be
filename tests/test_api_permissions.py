@@ -52,6 +52,7 @@ OFFICIAL_ONLY = [
     ("GET", "/v1/windows/{lineup_window_id}/submissions"),
     ("GET", "/v1/tournaments/{tournament_id}/dashboard"),
     ("GET", "/v1/lineups/{lineup_id}"),
+    ("GET", "/v1/lineups/{lineup_id}/versions"),
     ("POST", "/v1/lineups/{lineup_id}/approve"),
     ("POST", "/v1/lineups/{lineup_id}/flag"),
     ("POST", "/v1/lineups/{lineup_id}/copied"),

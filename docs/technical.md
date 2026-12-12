@@ -358,6 +358,7 @@ The attribute types above are indicative; the concrete types (including whether 
 | GET       | `/v1/lineup/windows`           | Lineup Windows a team can submit to                              |
 | GET       | `/v1/lineup/windows/{id}`      | A team's current lineup in a Lineup Window                       |
 | GET       | `/v1/lineups/{id}`             | A lineup with its check                                          |
+| GET       | `/v1/lineups/{id}/versions`    | Every version of a lineup's team in its Lineup Window            |
 | POST      | `/v1/lineups/{id}/approve`     | Approve lineup (not used by the UI yet)                          |
 | POST      | `/v1/lineups/{id}/flag`        | Flag lineup (not used by the UI yet)                             |
 | POST      | `/v1/lineups/{id}/copied`      | Mark as copied into Tournament Software (not used by the UI yet) |

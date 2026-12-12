@@ -142,6 +142,21 @@ def get_lineup(db: Session, lineup_id: uuid.UUID) -> TieLineup:
     return lineup
 
 
+def lineup_versions(db: Session, lineup_id: uuid.UUID) -> list[TieLineup]:
+    """Every version the lineup's team submitted in its Lineup Window, newest
+    first. Raises LineupNotFoundError for an unknown id."""
+    lineup = get_lineup(db, lineup_id)
+    statement = (
+        select(TieLineup)
+        .where(
+            TieLineup.lineup_window_id == lineup.lineup_window_id,
+            TieLineup.team_id == lineup.team_id,
+        )
+        .order_by(col(TieLineup.version).desc())
+    )
+    return list(db.exec(statement).all())
+
+
 def lineup_detail(db: Session, lineup_id: uuid.UUID) -> LineupDetail:
     """A lineup in full: its entries with players, and a fresh check result."""
     lineup = get_lineup(db, lineup_id)

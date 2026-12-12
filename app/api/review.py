@@ -17,6 +17,7 @@ from app.services.review import (
     approve_lineup,
     flag_lineup,
     lineup_detail,
+    lineup_versions,
     mark_copied,
     tournament_windows,
     window_submissions,
@@ -95,6 +96,13 @@ class LineupStateResponse(BaseModel):
     copied_at: datetime | None
 
 
+class LineupVersion(BaseModel):
+    id: uuid.UUID
+    version: int
+    status: LineupStatus
+    submitted_at: datetime
+
+
 def _summaries(items: list[TeamSubmission]) -> list[SubmissionSummary]:
     summaries: list[SubmissionSummary] = []
     for item in items:
@@ -153,6 +161,17 @@ def _state_response(lineup: TieLineup) -> LineupStateResponse:
         version=lineup.version,
         status=lineup.status,
         copied_at=lineup.copied_at,
+    )
+
+
+def _version(lineup: TieLineup) -> LineupVersion:
+    assert lineup.id is not None
+    assert lineup.created_at is not None
+    return LineupVersion(
+        id=lineup.id,
+        version=lineup.version,
+        status=lineup.status,
+        submitted_at=lineup.created_at,
     )
 
 
@@ -222,6 +241,16 @@ def read_lineup(lineup_id: uuid.UUID, db: DbSession) -> LineupDetailResponse:
             detail="This team has no approved list to check against.",
         ) from exc
     return _detail_response(detail)
+
+
+@router.get("/lineups/{lineup_id}/versions", dependencies=[_require_official])
+def read_lineup_versions(lineup_id: uuid.UUID, db: DbSession) -> list[LineupVersion]:
+    """Every version of the lineup's team in its Lineup Window, newest first."""
+    try:
+        versions = lineup_versions(db, lineup_id)
+    except LineupNotFoundError as exc:
+        raise _lineup_not_found() from exc
+    return [_version(lineup) for lineup in versions]
 
 
 @router.post("/lineups/{lineup_id}/approve", dependencies=[_require_official])
