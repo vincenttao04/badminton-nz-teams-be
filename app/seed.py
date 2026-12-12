@@ -1,3 +1,13 @@
+"""Idempotent first-release seed (US-44, TSK-17).
+
+Stands up a Technical Official who can sign in, and one running tournament
+with two teams that can log in, each with an approved list, standing in for
+what Phase A will later produce.
+
+Safe to run repeatedly: uv run python -m app.seed
+"""
+
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 
 from sqlmodel import Session
@@ -16,35 +26,51 @@ from app.services.teams import get_or_create_team, set_access_details
 from app.services.tournaments import get_or_create_tournament
 from app.services.users import get_or_create_official
 
-"""Idempotent first-release seed (US-44, TSK-17).
+TEAM_KEYS = ("A", "B")
+_ORDINALS = ("One", "Two", "Three", "Four", "Five")
 
-Stands up a Technical Official who can sign in, and one tournament with a team
-that can log in and has an approved list, standing in for what Phase A will
-later produce.
-
-Safe to run repeatedly: uv run python -m app.seed
-"""
+# A player (singles) or a pair (doubles and mixed).
+Unit = tuple[PlayerInput, PlayerInput | None]
 
 
-def _demo_entries() -> list[ApprovedListEntryInput]:
-    m1 = PlayerInput("DEMO-M1", "Demo Man One")
-    m2 = PlayerInput("DEMO-M2", "Demo Man Two")
-    m3 = PlayerInput("DEMO-M3", "Demo Man Three")
-    f1 = PlayerInput("DEMO-F1", "Demo Woman One")
-    f2 = PlayerInput("DEMO-F2", "Demo Woman Two")
-    f3 = PlayerInput("DEMO-F3", "Demo Woman Three")
+def _players(team_key: str, code: str, label: str) -> list[PlayerInput]:
+    """Five players of one sex for a team, strongest first."""
     return [
-        ApprovedListEntryInput(Event.MENS_SINGLES, 1, m1, None),
-        ApprovedListEntryInput(Event.WOMENS_SINGLES, 1, f1, None),
-        ApprovedListEntryInput(Event.MENS_DOUBLES, 1, m2, m3),
-        ApprovedListEntryInput(Event.WOMENS_DOUBLES, 1, f2, f3),
-        ApprovedListEntryInput(Event.MIXED_DOUBLES, 1, m1, f1),
+        PlayerInput(
+            f"DEMO-{team_key}-{code}{number}", f"Demo {team_key} {label} {ordinal}"
+        )
+        for number, ordinal in enumerate(_ORDINALS, start=1)
     ]
 
 
-def seed(db: Session) -> Team:
-    """Create, or reuse, the demo official, tournament, team, access code, and
-    list."""
+def _ranked(event: Event, units: Sequence[Unit]) -> list[ApprovedListEntryInput]:
+    """An event's units in approved order, from position 1."""
+    return [
+        ApprovedListEntryInput(event, position, player, partner)
+        for position, (player, partner) in enumerate(units, start=1)
+    ]
+
+
+def _demo_entries(team_key: str) -> list[ApprovedListEntryInput]:
+    """A team's approved list of five men and five women. The top units of each
+    event field the tie on their own; the spare units give the lineup builder
+    real choices, including pairs that share a player."""
+    men = _players(team_key, "M", "Man")
+    women = _players(team_key, "F", "Woman")
+    m1, m2, m3, m4, m5 = men
+    f1, f2, f3, f4, f5 = women
+    return [
+        *_ranked(Event.MENS_SINGLES, [(man, None) for man in men]),
+        *_ranked(Event.WOMENS_SINGLES, [(woman, None) for woman in women]),
+        *_ranked(Event.MENS_DOUBLES, [(m1, m2), (m3, m4), (m2, m5)]),
+        *_ranked(Event.WOMENS_DOUBLES, [(f1, f2), (f3, f4), (f2, f5)]),
+        *_ranked(Event.MIXED_DOUBLES, list(zip(men, women, strict=True))),
+    ]
+
+
+def seed(db: Session) -> list[Team]:
+    """Create, or reuse, the demo official, tournament, teams, access codes,
+    and lists."""
     settings = get_settings()
     get_or_create_official(
         db,
@@ -53,7 +79,8 @@ def seed(db: Session) -> Team:
         password=settings.seed_official_password,
     )
 
-    # Runs from today (3 Dec) + one month so the demo stays active for lccal use.
+    # Runs from the start of today (UTC) for 30 days, so the demo stays active
+    # for local use.
     today = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
 
     association = get_or_create_association(db, "Demo Association")
@@ -63,38 +90,41 @@ def seed(db: Session) -> Team:
         name="Demo Open",
         starts_at=today,
         ends_at=today + timedelta(days=30),
-        mens_singles_matches=1,
-        womens_singles_matches=1,
-        mens_doubles_matches=1,
-        womens_doubles_matches=1,
-        mixed_doubles_matches=1,
+        mens_singles_matches=2,
+        womens_singles_matches=2,
+        mens_doubles_matches=2,
+        womens_doubles_matches=2,
+        mixed_doubles_matches=4,
     )
     assert tournament.id is not None
-    team = get_or_create_team(
-        db,
-        name="Demo Team",
-        association_id=association.id,
-        tournament_id=tournament.id,
-    )
-    assert team.id is not None
-    if team.access_details is None:
-        set_access_details(db, team, settings.seed_team_access_code)
-    if not team_has_approved_list(db, team.id):
-        create_approved_list(db, team.id, _demo_entries())
-    return team
+
+    teams: list[Team] = []
+    for team_key in TEAM_KEYS:
+        team = get_or_create_team(
+            db,
+            name=f"Demo Team {team_key}",
+            association_id=association.id,
+            tournament_id=tournament.id,
+        )
+        assert team.id is not None
+        if team.access_details is None:
+            set_access_details(db, team, settings.seed_team_access_code)
+        if not team_has_approved_list(db, team.id):
+            create_approved_list(db, team.id, _demo_entries(team_key))
+        teams.append(team)
+    return teams
 
 
 def main() -> None:
     settings = get_settings()
     with Session(get_engine()) as db:
-        team = seed(db)
-        team_name = team.name
-        team_id = team.id
+        teams = [(team.name, team.id) for team in seed(db)]
     print("Seed complete.")
     print(f"  Official:    {settings.seed_official_email}")
     print(f"  Password:    {settings.seed_official_password}")
-    print(f"  Team:        {team_name} ({team_id})")
-    print(f"  Access code: {settings.seed_team_access_code}")
+    for name, team_id in teams:
+        print(f"  Team:        {name} ({team_id})")
+    print(f"  Access code: {settings.seed_team_access_code} (both teams)")
     print("  Officials sign in at /login; teams at /team/login.")
 
 

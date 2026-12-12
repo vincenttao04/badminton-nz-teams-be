@@ -17,9 +17,9 @@ class Settings(BaseSettings):
 
     # Access code the seed assigns to the demo team. Override per environment;
     # the default is for local seeding only, not a real credential.
-    seed_team_access_code: str = "badminton-demo-access"
+    seed_team_access_code: str = "team"
     seed_official_email: str = "official@example.com"
-    seed_official_password: str = "badminton-demo-official"
+    seed_official_password: str = "official"
 
 
 @lru_cache
