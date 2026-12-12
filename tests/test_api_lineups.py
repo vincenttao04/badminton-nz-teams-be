@@ -267,7 +267,12 @@ def test_current_lineup_returns_the_entries_and_the_check(
     assert body["version"] == 1
     assert body["result"]["ok"] is True
     by_slot = {(e["event"], e["position"]): e for e in body["entries"]}
-    assert by_slot[("mens_doubles", 1)]["partner_id"] == entries[2]["partner_id"]
+    pair = by_slot[("mens_doubles", 1)]
+    assert {pair["player"]["id"], pair["partner"]["id"]} == {
+        entries[2]["player_id"],
+        entries[2]["partner_id"],
+    }
+    assert by_slot[("mens_singles", 1)]["player"]["full_name"] == "Ana"
 
 
 def test_a_team_never_sees_another_teams_lineup(
