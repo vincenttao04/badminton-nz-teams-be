@@ -355,8 +355,8 @@ The attribute types above are indicative; the concrete types (including whether 
 | GET       | `/v1/lineup/context`           | Tie Format and the team's Approved Team List                     |
 | POST      | `/v1/lineup/check`             | Run live validation                                              |
 | POST      | `/v1/lineup/submit`            | Submit and run validation                                        |
-| GET       | `/v1/lineup/windows`           | Lineup Windows a team can submit to                              |
-| GET       | `/v1/lineup/windows/{id}`      | A team's current lineup in a Lineup Window                       |
+| GET       | `/v1/lineup/windows`           | Lineup Windows a team can see (opened or closed) or submit to    |
+| GET       | `/v1/lineup/windows/{id}`      | A team's current or latest lineup in a Lineup Window             |
 | GET       | `/v1/lineups/{id}`             | A lineup with its check                                          |
 | GET       | `/v1/lineups/{id}/versions`    | Every version of a lineup's team in its Lineup Window            |
 | POST      | `/v1/lineups/{id}/approve`     | Approve lineup (not used by the UI yet)                          |

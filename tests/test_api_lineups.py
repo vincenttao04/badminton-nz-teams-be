@@ -19,8 +19,10 @@ from app.services.approved_lists import (
     ApprovedListEntryInput,
     PlayerInput,
 )
+from app.services.windows import update_window
 from tests.factories import (
     STANDARD_LIST,
+    add_lineup,
     context_units,
     login_team,
     make_standard_team,
@@ -178,7 +180,7 @@ def test_a_teams_window_numbers_follow_opening_order(
     ]
 
 
-def test_windows_list_only_windows_open_to_the_team_now(
+def test_windows_list_the_windows_the_team_can_see(
     client: TestClient, db_session: Session
 ) -> None:
     team = make_standard_team(db_session)
@@ -187,26 +189,32 @@ def test_windows_list_only_windows_open_to_the_team_now(
     now = datetime.now(UTC)
     hour = timedelta(hours=1)
     tournament_id = team.tournament_id
-    make_window(
+    closed = make_window(
         db_session, tournament_id, opens_at=now - 5 * hour, closes_at=now - 4 * hour
     )
     make_window(
-        db_session, tournament_id, opens_at=now - 4 * hour, closes_at=now - 3 * hour
+        db_session,
+        tournament_id,
+        opens_at=now - 4 * hour,
+        closes_at=now - 3 * hour,
+        admit=[other.id],
     )
-    make_window(db_session, tournament_id, opens_at=now - 2 * hour, admit=[other.id])
     open_now = make_window(
         db_session, tournament_id, opens_at=now - hour, closes_at=now + hour
     )
     make_window(db_session, tournament_id, opens_at=now + hour)
     login_team(client, team)
 
-    response = client.get("/v1/lineup/windows")
-    assert response.status_code == 200
-    body = response.json()
+    body = client.get("/v1/lineup/windows").json()
     assert body["tournament_name"] == "Nationals"
-    # Closed, for another team, and not open yet are all left out; the one
-    # shown keeps the official's numbering.
-    assert [(s["id"], s["number"]) for s in body["windows"]] == [(str(open_now), 4)]
+    # Closed windows remain visible; other teams' and future windows are hidden.
+    # Window numbers retain the official's numbering.
+    assert [
+        (w["id"], w["number"], w["status"], w["admitted"]) for w in body["windows"]
+    ] == [
+        (str(closed), 1, "closed", True),
+        (str(open_now), 3, "open", True),
+    ]
 
 
 def test_windows_carry_the_latest_lineup(
@@ -305,7 +313,7 @@ def test_current_lineup_without_a_submission_is_404(
     assert client.get(f"/v1/lineup/windows/{lineup_window_id}").status_code == 404
 
 
-def test_current_lineup_after_the_cut_off_is_404(
+def test_current_lineup_stays_visible_after_the_cut_off(
     client: TestClient, db_session: Session
 ) -> None:
     team = make_standard_team(db_session)
@@ -317,11 +325,51 @@ def test_current_lineup_after_the_cut_off_is_404(
     )
     login_team(client, team)
     assert submit_lineup(client, lineup_window_id).status_code == 201
+    units = context_units(client)
+    changed = valid_entries(units)
+    changed[1]["player_id"] = unit_player_id(units, "mens_singles", 3)
+    assert submit_lineup(client, lineup_window_id, changed).status_code == 201
 
     window = db_session.get(LineupWindow, lineup_window_id)
     assert window is not None
     window.closes_at = now - timedelta(minutes=1)
     db_session.add(window)
     db_session.commit()
-    # Past the cut-off the window is no longer the team's to see.
+    # Past the cut-off the team still sees its latest version, and only that.
+    response = client.get(f"/v1/lineup/windows/{lineup_window_id}")
+    assert response.status_code == 200
+    assert response.json()["version"] == 2
+
+
+def test_a_team_taken_off_a_window_still_sees_its_lineup(
+    client: TestClient, db_session: Session
+) -> None:
+    team = make_standard_team(db_session)
+    assert team.id is not None
+    seed_approved_list(db_session, team.id, _APPROVED_LIST)
+    other = make_team(db_session, team.tournament_id, name="Team B")
+    assert other.id is not None
+    opened = datetime.now(UTC) - timedelta(hours=1)
+    lineup_window_id = make_window(
+        db_session, team.tournament_id, opens_at=opened, admit=[team.id]
+    )
+    login_team(client, team)
+    assert submit_lineup(client, lineup_window_id).status_code == 201
+    update_window(db_session, lineup_window_id, team_ids=[other.id])
+
+    (window,) = client.get("/v1/lineup/windows").json()["windows"]
+    assert window["admitted"] is False
+    assert window["lineup"]["version"] == 1
+    assert client.get(f"/v1/lineup/windows/{lineup_window_id}").status_code == 200
+
+
+def test_current_lineup_in_another_tournament_is_404(
+    client: TestClient, db_session: Session
+) -> None:
+    team = make_standard_team(db_session)
+    other = make_standard_team(db_session, name="Team B")
+    assert other.id is not None
+    lineup_window_id = make_window(db_session, other.tournament_id)
+    add_lineup(db_session, lineup_window_id, other.id)
+    login_team(client, team)
     assert client.get(f"/v1/lineup/windows/{lineup_window_id}").status_code == 404

@@ -1,12 +1,12 @@
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, HTTPException, Response, status
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.api.deps import CurrentTeam, DbSession
 from app.models import Tournament
-from app.models.enums import Event, LineupStatus
+from app.models.enums import Event, LineupStatus, LineupWindowStatus
 from app.rules import Entry, Lineup
 from app.rules.results import ValidationResult
 from app.services.lineups import (
@@ -23,9 +23,9 @@ from app.services.lineups import (
 from app.services.team_windows import (
     TeamLineupNotFoundError,
     current_team_lineup,
-    open_team_windows,
+    team_windows,
 )
-from app.services.windows import LineupWindowNotFoundError
+from app.services.windows import LineupWindowNotFoundError, window_status
 
 router = APIRouter(prefix="/lineup", tags=["tie lineup"])
 
@@ -96,6 +96,10 @@ class TeamLineupWindowResponse(BaseModel):
     # Opening order among all the tournament's Lineup Windows, as officials
     # number them.
     number: int
+    status: LineupWindowStatus
+    # Whether the window admits the team. Only an open window that admits it
+    # takes a lineup from it.
+    admitted: bool
     opens_at: datetime
     closes_at: datetime
     lineup: TeamLineupSummary | None
@@ -228,11 +232,13 @@ def submit_lineup_endpoint(
 
 @router.get("/windows")
 def read_team_windows(team: CurrentTeam, db: DbSession) -> TeamLineupWindowsResponse:
-    """The Lineup Windows the signed-in team can submit to right now."""
+    """The Lineup Windows the signed-in team can see: those that have opened and
+    admit it or hold its lineup, open or closed."""
     tournament = db.get(Tournament, team.tournament_id)
     assert tournament is not None
+    now = datetime.now(UTC)
     windows: list[TeamLineupWindowResponse] = []
-    for item in open_team_windows(db, team):
+    for item in team_windows(db, team):
         assert item.window.id is not None
         lineup = item.lineup
         summary: TeamLineupSummary | None = None
@@ -250,6 +256,8 @@ def read_team_windows(team: CurrentTeam, db: DbSession) -> TeamLineupWindowsResp
                 id=item.window.id,
                 description=item.window.description,
                 number=item.number,
+                status=window_status(item.window, now),
+                admitted=item.admitted,
                 opens_at=item.window.opens_at,
                 closes_at=item.window.closes_at,
                 lineup=summary,
@@ -262,8 +270,7 @@ def read_team_windows(team: CurrentTeam, db: DbSession) -> TeamLineupWindowsResp
 def read_team_lineup(
     lineup_window_id: uuid.UUID, team: CurrentTeam, db: DbSession
 ) -> TeamLineupResponse:
-    """The signed-in team's current lineup in a Lineup Window it can submit to
-    now."""
+    """The signed-in team's latest lineup in a Lineup Window, open or closed."""
     try:
         detail = current_team_lineup(db, team, lineup_window_id)
     except TeamLineupNotFoundError as exc:
