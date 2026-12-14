@@ -45,6 +45,16 @@ _APPROVED_LIST = [
 ]
 
 
+# Team B's own players, none of them on Team A's list.
+_RIVAL_LIST = [
+    ApprovedListEntryInput(Event.MENS_SINGLES, 1, PlayerInput("R1", "Rua"), None),
+    ApprovedListEntryInput(Event.MENS_SINGLES, 2, PlayerInput("R2", "Sam"), None),
+    ApprovedListEntryInput(
+        Event.MENS_DOUBLES, 1, PlayerInput("R3", "Tia"), PlayerInput("R4", "Uri")
+    ),
+]
+
+
 def _check(client: TestClient, entries: list[dict[str, object]]) -> dict[str, Any]:
     response = client.post("/v1/lineup/check", json={"entries": entries})
     assert response.status_code == 200, response.text
@@ -215,6 +225,17 @@ def test_windows_list_the_windows_the_team_can_see(
         (str(closed), 1, "closed", True),
         (str(open_now), 3, "open", True),
     ]
+    # A team sees its own window, never which other teams it admits.
+    assert set(body["windows"][0]) == {
+        "id",
+        "description",
+        "number",
+        "status",
+        "admitted",
+        "opens_at",
+        "closes_at",
+        "lineup",
+    }
 
 
 def test_windows_carry_the_latest_lineup(
@@ -301,6 +322,38 @@ def test_a_team_never_sees_another_teams_lineup(
     assert client.get(f"/v1/lineup/windows/{lineup_window_id}").status_code == 404
     windows = client.get("/v1/lineup/windows").json()["windows"]
     assert [(w["id"], w["lineup"]) for w in windows] == [(str(lineup_window_id), None)]
+
+
+def test_teams_sharing_a_window_each_see_only_their_own_list_and_lineup(
+    client: TestClient, db_session: Session
+) -> None:
+    team = make_standard_team(db_session)
+    assert team.id is not None
+    seed_approved_list(db_session, team.id)
+    rival = make_team(db_session, team.tournament_id, name="Team B")
+    assert rival.id is not None
+    players = seed_approved_list(db_session, rival.id, _RIVAL_LIST)
+    rival_players = {str(players[m]) for m in ("R1", "R2", "R3", "R4")}
+    opened = datetime.now(UTC) - timedelta(hours=1)
+    lineup_window_id = make_window(db_session, team.tournament_id, opens_at=opened)
+
+    login_team(client, team)
+    assert submit_lineup(client, lineup_window_id).status_code == 201
+
+    login_team(client, rival)
+    assert {u["player"]["member_id"] for u in context_units(client)} == {
+        "R1",
+        "R2",
+        "R3",
+    }
+    assert submit_lineup(client, lineup_window_id).status_code == 201
+    lineup = client.get(f"/v1/lineup/windows/{lineup_window_id}").json()
+    assert lineup["version"] == 1
+    shown = {e["player"]["id"] for e in lineup["entries"]}
+    shown |= {e["partner"]["id"] for e in lineup["entries"] if e["partner"]}
+    assert shown == rival_players
+    (window,) = client.get("/v1/lineup/windows").json()["windows"]
+    assert window["lineup"]["version"] == 1
 
 
 def test_current_lineup_without_a_submission_is_404(

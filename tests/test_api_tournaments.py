@@ -226,6 +226,26 @@ def test_teams_of_a_running_tournament_are_public_and_by_name(
     response = client.get(f"/v1/tournaments/{tournament_id}/teams")
     assert response.status_code == 200
     assert [team["name"] for team in response.json()] == ["Waikato A", "Waikato B"]
+    # Signed out, each team shows only its id and name.
+    assert all(set(team) == {"id", "name"} for team in response.json())
+
+
+def test_teams_of_an_upcoming_tournament_are_hidden_from_all_but_officials(
+    client: TestClient, db_session: Session
+) -> None:
+    now = datetime.now(UTC)
+    tournament_id = make_tournament(
+        db_session,
+        name="Upcoming",
+        starts_at=now + timedelta(days=1),
+        ends_at=now + timedelta(days=2),
+    )
+    make_team(db_session, tournament_id, name="Waikato A")
+    path = f"/v1/tournaments/{tournament_id}/teams"
+    assert client.get(path).status_code == 404
+
+    login_plain(client, db_session)
+    assert client.get(path).status_code == 404
 
 
 def test_teams_of_a_finished_tournament_are_hidden_when_signed_out(
