@@ -5,7 +5,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
 
-from app.api.deps import DbSession, get_current_session, require_roles
+from app.api.deps import DbSession, require_roles
 from app.models import LineupWindow, Role
 from app.models.enums import LineupWindowStatus
 from app.services.tournaments import TournamentNotFoundError, get_tournament
@@ -28,7 +28,6 @@ from app.services.windows import (
 router = APIRouter(tags=["lineup windows"])
 
 _require_official = Depends(require_roles(Role.TECHNICAL_OFFICIAL))
-_require_session = Depends(get_current_session)
 
 # One line on what a window is for. Officials and teams both see it.
 Description = Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)]
@@ -128,7 +127,7 @@ def open_lineup_window(
     return _window_response(window)
 
 
-@router.get("/tournaments/{tournament_id}/windows", dependencies=[_require_session])
+@router.get("/tournaments/{tournament_id}/windows", dependencies=[_require_official])
 def list_lineup_windows(
     tournament_id: uuid.UUID, db: DbSession
 ) -> list[LineupWindowResponse]:
@@ -139,7 +138,7 @@ def list_lineup_windows(
     return [_window_response(window) for window in list_windows(db, tournament_id)]
 
 
-@router.get("/windows/{lineup_window_id}", dependencies=[_require_session])
+@router.get("/windows/{lineup_window_id}", dependencies=[_require_official])
 def read_lineup_window(
     lineup_window_id: uuid.UUID, db: DbSession
 ) -> LineupWindowResponse:
@@ -150,7 +149,7 @@ def read_lineup_window(
     return _window_response(window)
 
 
-@router.get("/windows/{lineup_window_id}/teams", dependencies=[_require_session])
+@router.get("/windows/{lineup_window_id}/teams", dependencies=[_require_official])
 def list_lineup_window_teams(
     lineup_window_id: uuid.UUID, db: DbSession
 ) -> LineupWindowTeamsResponse:
