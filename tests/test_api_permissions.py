@@ -78,6 +78,8 @@ TEAM_ONLY = [
     ("POST", "/v1/lineup/submit"),
     ("GET", "/v1/lineup/windows"),
     ("GET", "/v1/lineup/windows/{lineup_window_id}"),
+    ("GET", "/v1/lineup/teams"),
+    ("GET", "/v1/lineup/teams/{team_id}/approved-list"),
 ]
 
 # Reachable without the official role or a team session, and why.
