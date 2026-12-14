@@ -220,6 +220,14 @@ def team_is_admitted(
     return row is not None
 
 
+def admitted_window_ids(db: Session, team_id: uuid.UUID) -> set[uuid.UUID]:
+    """The ids of every Lineup Window that admits the team."""
+    statement = select(LineupWindowTeam.lineup_window_id).where(
+        LineupWindowTeam.team_id == team_id
+    )
+    return set(db.exec(statement).all())
+
+
 def closed_reason(window: LineupWindow, now: datetime) -> str | None:
     """Why a window is not taking submissions at ``now``, or None when it is.
 

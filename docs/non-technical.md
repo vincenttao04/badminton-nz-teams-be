@@ -332,6 +332,7 @@ As a Team Manager, I want to submit our Tie Lineup for the current round, so tha
 - Given the Lineup Window is open, I can resubmit as often as needed, and the latest submission is the one in effect.
 - Given my lineup has not changed since my last submission, I cannot submit it again, and a repeated submission creates no new version.
 - Given that the Lineup Window has closed, the system no longer accepts further submissions.
+- Given a Lineup Window has closed, or my team is no longer admitted to it, I can still see our latest submission in it, read only. Earlier versions are not shown to teams.
 
 *Source: Solution Outline, Phase B (Lineup Window); Problem Definition, Operational Characteristics.*
 
@@ -392,6 +393,7 @@ As a Technical Official, I want to review each checked lineup so I can copy the 
 - Given a checked lineup, I can see it in full, pass or flags, laid out the way it is entered into Tournament Software.
 - Given a valid lineup, I can approve it and manually copy it into Tournament Software.
 - Given that I have copied a lineup across, I can mark it as copied to track progress.
+- Given a team submitted more than once in a Lineup Window, I can see every version, newest first, and open any of them.
 
 *Source: Solution Outline, Phase B, review and copy; Solution Boundaries, manual copy with no integration.*
 

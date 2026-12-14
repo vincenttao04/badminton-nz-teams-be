@@ -5,8 +5,14 @@ from datetime import UTC, datetime
 from sqlmodel import Session
 
 from app.models import LineupWindow, Team, TieLineup
-from app.services.review import LineupDetail, latest_lineup, lineup_detail
-from app.services.windows import list_windows, team_is_admitted
+from app.models.enums import LineupWindowStatus
+from app.services.review import (
+    LineupDetail,
+    latest_lineup,
+    latest_lineups,
+    lineup_detail,
+)
+from app.services.windows import admitted_window_ids, list_windows, window_status
 
 
 class TeamLineupNotFoundError(Exception):
@@ -19,6 +25,7 @@ class TeamLineupWindow:
 
     window: LineupWindow
     number: int  # opening order among all the tournament's windows, from 1
+    status: LineupWindowStatus
     admitted: bool
     lineup: TieLineup | None
 
@@ -30,17 +37,23 @@ def team_windows(db: Session, team: Team) -> list[TeamLineupWindow]:
     Windows not open yet are not shown to teams."""
     assert team.id is not None
     now = datetime.now(UTC)
+    admitted_ids = admitted_window_ids(db, team.id)
+    lineups = latest_lineups(db, team.id)
     visible: list[TeamLineupWindow] = []
     for number, window in enumerate(list_windows(db, team.tournament_id), start=1):
         assert window.id is not None
         if now < window.opens_at:
             continue
-        admitted = team_is_admitted(db, window.id, team.id)
-        lineup = latest_lineup(db, window.id, team.id)
+        admitted = window.id in admitted_ids
+        lineup = lineups.get(window.id)
         if admitted or lineup is not None:
             visible.append(
                 TeamLineupWindow(
-                    window=window, number=number, admitted=admitted, lineup=lineup
+                    window=window,
+                    number=number,
+                    status=window_status(window, now),
+                    admitted=admitted,
+                    lineup=lineup,
                 )
             )
     return visible

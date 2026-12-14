@@ -1,5 +1,5 @@
 import uuid
-from datetime import UTC, datetime
+from datetime import datetime
 
 from fastapi import APIRouter, HTTPException, Response, status
 from pydantic import BaseModel, ConfigDict, Field
@@ -25,7 +25,7 @@ from app.services.team_windows import (
     current_team_lineup,
     team_windows,
 )
-from app.services.windows import LineupWindowNotFoundError, window_status
+from app.services.windows import LineupWindowNotFoundError
 
 router = APIRouter(prefix="/lineup", tags=["tie lineup"])
 
@@ -38,14 +38,12 @@ class PlayerRef(BaseModel):
     full_name: str
 
 
-class ApprovedEntryResponse(BaseModel):
-    event: Event
-    position: int
-    player: PlayerRef
-    partner: PlayerRef | None
+class EntryResponse(BaseModel):
+    """A player, or a pair, at an event position: on an approved list or in a
+    lineup."""
 
+    model_config = ConfigDict(from_attributes=True)
 
-class TeamLineupEntry(BaseModel):
     event: Event
     position: int
     player: PlayerRef
@@ -54,7 +52,7 @@ class TeamLineupEntry(BaseModel):
 
 class LineupContextResponse(BaseModel):
     tie_format: dict[Event, int]
-    approved_list: list[ApprovedEntryResponse]
+    approved_list: list[EntryResponse]
 
 
 class LineupEntryInput(BaseModel):
@@ -110,7 +108,7 @@ class TeamLineupResponse(BaseModel):
     version: int
     status: LineupStatus
     submitted_at: datetime
-    entries: list[TeamLineupEntry]
+    entries: list[EntryResponse]
     result: ValidationResult
 
 
@@ -150,19 +148,7 @@ def read_lineup_context(team: CurrentTeam, db: DbSession) -> LineupContextRespon
         raise _no_approved_list() from exc
     return LineupContextResponse(
         tie_format=tie_format.matches_per_event,
-        approved_list=[
-            ApprovedEntryResponse(
-                event=unit.event,
-                position=unit.position,
-                player=PlayerRef.model_validate(unit.player),
-                partner=(
-                    PlayerRef.model_validate(unit.partner)
-                    if unit.partner is not None
-                    else None
-                ),
-            )
-            for unit in units
-        ],
+        approved_list=[EntryResponse.model_validate(unit) for unit in units],
     )
 
 
@@ -236,7 +222,6 @@ def read_team_windows(team: CurrentTeam, db: DbSession) -> TeamLineupWindowsResp
     admit it or hold its lineup, open or closed."""
     tournament = db.get(Tournament, team.tournament_id)
     assert tournament is not None
-    now = datetime.now(UTC)
     windows: list[TeamLineupWindowResponse] = []
     for item in team_windows(db, team):
         assert item.window.id is not None
@@ -256,7 +241,7 @@ def read_team_windows(team: CurrentTeam, db: DbSession) -> TeamLineupWindowsResp
                 id=item.window.id,
                 description=item.window.description,
                 number=item.number,
-                status=window_status(item.window, now),
+                status=item.status,
                 admitted=item.admitted,
                 opens_at=item.window.opens_at,
                 closes_at=item.window.closes_at,
@@ -288,18 +273,6 @@ def read_team_lineup(
         version=lineup.version,
         status=lineup.status,
         submitted_at=lineup.created_at,
-        entries=[
-            TeamLineupEntry(
-                event=entry.event,
-                position=entry.position,
-                player=PlayerRef.model_validate(entry.player),
-                partner=(
-                    PlayerRef.model_validate(entry.partner)
-                    if entry.partner is not None
-                    else None
-                ),
-            )
-            for entry in detail.entries
-        ],
+        entries=[EntryResponse.model_validate(entry) for entry in detail.entries],
         result=detail.result,
     )
