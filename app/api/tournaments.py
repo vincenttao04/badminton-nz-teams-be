@@ -7,7 +7,6 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 from app.api.deps import (
     DbSession,
     OptionalSession,
-    get_current_session,
     is_official,
     require_roles,
 )
@@ -28,7 +27,6 @@ from app.services.tournaments import (
 router = APIRouter(prefix="/tournaments", tags=["tournaments"])
 
 _require_official = Depends(require_roles(Role.TECHNICAL_OFFICIAL))
-_require_session = Depends(get_current_session)
 
 
 class TournamentCreate(BaseModel):
@@ -115,7 +113,7 @@ def _dates_error(exc: TournamentDatesError) -> HTTPException:
     )
 
 
-@router.get("", dependencies=[_require_session])
+@router.get("", dependencies=[_require_official])
 def list_all(db: DbSession) -> list[TournamentResponse]:
     return [
         TournamentResponse.model_validate(tournament)
@@ -143,7 +141,7 @@ def create(body: TournamentCreate, db: DbSession) -> TournamentResponse:
     return TournamentResponse.model_validate(created)
 
 
-@router.get("/{tournament_id}", dependencies=[_require_session])
+@router.get("/{tournament_id}", dependencies=[_require_official])
 def read(tournament_id: uuid.UUID, db: DbSession) -> TournamentResponse:
     try:
         tournament = get_tournament(db, tournament_id)
