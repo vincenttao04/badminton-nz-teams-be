@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 from app.api.deps import (
     DbSession,
@@ -33,8 +33,9 @@ _require_session = Depends(get_current_session)
 
 class TournamentCreate(BaseModel):
     name: str = Field(min_length=1)
-    starts_at: datetime
-    ends_at: datetime
+    # A time zone is required, so a time is never silently read as UTC.
+    starts_at: AwareDatetime
+    ends_at: AwareDatetime
     mens_singles_matches: int = Field(ge=0)
     womens_singles_matches: int = Field(ge=0)
     mens_doubles_matches: int = Field(ge=0)
@@ -48,8 +49,8 @@ class TournamentCreate(BaseModel):
 
 class TournamentUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1)
-    starts_at: datetime | None = None
-    ends_at: datetime | None = None
+    starts_at: AwareDatetime | None = None
+    ends_at: AwareDatetime | None = None
     mens_singles_matches: int | None = Field(default=None, ge=0)
     womens_singles_matches: int | None = Field(default=None, ge=0)
     mens_doubles_matches: int | None = Field(default=None, ge=0)

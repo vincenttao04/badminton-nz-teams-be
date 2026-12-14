@@ -187,6 +187,29 @@ def test_patch_rejects_an_end_before_the_start(
     assert response.status_code == 422
 
 
+def test_create_rejects_a_time_without_a_zone(
+    client: TestClient, db_session: Session
+) -> None:
+    login_official(client, db_session)
+    # Without a zone the time is ambiguous, so it is refused, not read as UTC.
+    response = client.post(
+        "/v1/tournaments", json=_payload(starts_at="2026-12-20T00:00:00")
+    )
+    assert response.status_code == 422
+
+
+def test_patch_rejects_a_time_without_a_zone(
+    client: TestClient, db_session: Session
+) -> None:
+    login_official(client, db_session)
+    created = client.post("/v1/tournaments", json=_payload())
+    tournament_id = created.json()["id"]
+    response = client.patch(
+        f"/v1/tournaments/{tournament_id}", json={"ends_at": "2026-12-20T00:00:00"}
+    )
+    assert response.status_code == 422
+
+
 def test_teams_of_a_running_tournament_are_public_and_by_name(
     client: TestClient, db_session: Session
 ) -> None:
