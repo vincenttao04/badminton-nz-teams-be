@@ -48,7 +48,7 @@ Tests are the safety net that lets later changes be made confidently. Write them
 
 ## Adding to the system
 
-- **A new endpoint:** thin handler, then validate and authorise, then call a service, then (for a write) one transaction that changes state and writes the audit record. Add it under the `/v1` prefix.
+- **A new endpoint:** thin handler, then validate and authorise, then call a service, then (for a write) one transaction that changes state and writes the audit record. Add it under the `/v1` prefix, and record it in `tests/test_api_permissions.py` as official only, team only, or public with a reason.
 - **A new or changed rule:** state it in [rules.md](rules.md) with a stable ID, implement it in the pure rules engine, and add its test. Never reuse a retired ID.
 - **A schema change:** update the SQLModel model, generate an Alembic migration, and flag it to the owner.
 

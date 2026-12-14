@@ -47,7 +47,7 @@ Clean, simple, straightforward code, not over-engineered, enterprise grade and p
 
 ## Documentation
 
-- [docs/non-technical.md](docs/non-technical.md): the problem, domain, current state, and all requirements (user roles, the 42 user stories across 12 epics, non-functional requirements).
+- [docs/non-technical.md](docs/non-technical.md): the problem, domain, current state, and all requirements (user roles, the 45 user stories across 12 epics, non-functional requirements).
 - [docs/technical.md](docs/technical.md): architecture, system design, workflows, technical decisions, the ERD, API design, security, deployment, testing, and the delivery plan.
 - [docs/glossary.md](docs/glossary.md): domain term definitions.
 - [docs/rules.md](docs/rules.md): the domain rules as testable statements, next to the rules engine.

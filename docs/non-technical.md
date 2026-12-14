@@ -12,6 +12,7 @@ Author: Vincent Tao.
 | 22 September 2026 | Vincent Tao | Requirements initial draft. |
 | 24 October 2026 | Vincent Tao | Rescoped around the Phase B first release. Added the unpredictable-draw characteristic; reorganised the requirements into 12 phase-grouped epics; removed the Tie Sheet and substitution stories; added Lineup Windows, access details, the seed, and the review-and-copy; re-triaged MoSCoW. |
 | 9 December 2026 | Vincent Tao | Renamed Round Slot to Lineup Window. |
+| 14 December 2026 | Vincent Tao | Added US-47 to US-49: what each signed-in role can read. |
 
 ---
 
@@ -608,6 +609,54 @@ As a Team Manager, I want lost access details reissued, so that we are not locke
 
 *Source: Non-Functional Requirements, reliability and access; Solution Outline, Phase A.*
 
+#### US-47: Keep tournament setup to officials
+
+**Priority:** Must Have
+
+As a Technical Official, I want tournament setups kept to officials, so that teams and other accounts cannot read how a tournament is run.
+
+**Acceptance criteria**
+
+- Given I am signed in as a Technical Official, when I list tournaments or open one, then I see every tournament and its full setup.
+- Given I am signed in as a team, when I list tournaments or open one, then the request is refused.
+- Given I am signed in with an account that has no official role, when I list tournaments or open one, then the request is refused.
+- Given I am signed out, when I sign in as a team, then I can choose from the running tournaments and their teams, which show only each one's name.
+- Given a tournament has finished or not started, when someone who is not an official asks for its teams, then the system shows nothing, as if it did not exist.
+
+*Source: Non-Functional Requirements, access control; US-23.*
+
+#### US-48: Keep Lineup Window details to officials
+
+**Priority:** Must Have
+
+As a Technical Official, I want Lineup Window details and the teams each admits kept to officials, so that a team cannot see which other teams are playing in a window.
+
+**Acceptance criteria**
+
+- Given I am signed in as a Technical Official, when I list a tournament's Lineup Windows, open one, or list the teams it admits, then I see every Lineup Window and its teams.
+- Given I am signed in as a team, when I list a tournament's Lineup Windows, open one, or list the teams it admits, then the request is refused.
+- Given I am signed in as a team, when I open my Lineup Windows page, then I see only the windows that have opened and admit my team or hold my lineup.
+- Given a Lineup Window admits my team, when I view it, then I see its number, description, times and status, but not which other teams it admits.
+
+*Source: Non-Functional Requirements, access control; US-41.*
+
+#### US-49: Keep each team to its own lineups
+
+**Priority:** Must Have
+
+As a Team Manager, I want our Approved Team List, lineups and results kept to our team, so that no other team can see them.
+
+**Acceptance criteria**
+
+- Given I am signed in as a team, when I open the lineup context, check a lineup, or view my lineups, then I only ever get my own team's Approved Team List, lineups and results.
+- Given I am signed in as a team, when I ask for a Lineup Window in another tournament, then the system shows nothing, as if it did not exist.
+- Given I am signed in as a team and another team has submitted in a window we share, when I view that window, then I see only my own lineup, or none if I have not submitted.
+- Given I am signed in as a team, when I try to open, approve, flag, or list the versions of any lineup through the officials' functions, then the request is refused.
+- Given I am signed in as a Technical Official, when I review any team's lineup or its version history, then I can.
+- Given a new function is added to the system, when it is reviewed, then it is recorded as for officials only, for teams only, or public, with a reason for public.
+
+*Source: Non-Functional Requirements, access control; US-23.*
+
 ### Epic 10: Notifications
 
 #### US-22: Status notifications
@@ -835,7 +884,7 @@ As a user, I want each lineup to clearly show its current status, so that I alwa
 - **Flexible submission windows.** Submissions are gated by Lineup Windows an official opens and closes. The official can extend a Lineup Window's cut-off or reopen it for specific teams when a Tie overruns, so overruns do not block later Ties.
 - **No integration.** The system works alongside Tournament Software, which has no API. Officials copy approved lineups across by hand.
 - **Audit trail.** Every submission, check, approval, Lineup Window change, copy into Tournament Software, protest, and administrator action is recorded with who did it and when.
-- **Access control.** Each role sees and does only what its role allows.
+- **Access control.** Each role sees and does only what its role allows. Tournament setups and Lineup Window details are for Technical Officials only. A team sees only its own Approved Team List, Lineup Windows and lineups. Signed out, a person sees only the running tournaments and their team names, to sign in. A team asking for a record outside its own data is told it was not found, so the system never confirms that another team's data exists.
 - **Security.** Each person signs in to their own account, or each team with its access details, and credentials are protected in storage and in transit.
 - **Privacy.** Player data is protected and used only for this process, in line with applicable privacy law such as the New Zealand Privacy Act 2020.
 - **Usability.** The system is simple and intuitive for non-technical users, including senior officials with little tech experience, and it works under time pressure with little training.

@@ -481,6 +481,11 @@ See [conventions.md](conventions.md) for how these are applied at the code level
 
 - RBAC with team, association, and tournament scoping.
 - Enforced server-side on every protected request.
+- Every endpoint is one of three kinds (US-47 to US-49):
+  - **Official only:** tournament setup, Lineup Windows and the teams they admit, the dashboard, submissions, lineup review and versions, and team administration. A team session gets 403, an account without the Technical Official role gets 403, and a signed-out caller gets 401.
+  - **Team only:** `/v1/lineup/*`, scoped to the signed-in team's own Approved Team List, Lineup Windows and lineups. An account session gets 403 and a signed-out caller gets 401. A Lineup Window outside the team's tournament, or one with no lineup of its own, gets 404, so it never confirms another team's data exists.
+  - **Public:** signing in and out, `GET /v1/auth/me` for any session, the running tournaments and their teams for team sign in (id and name only; a non-official gets 404 outside the tournament's dates), and the health checks.
+- `tests/test_api_permissions.py` records every endpoint as one of these kinds, with a reason for each public one, and fails when an endpoint is not recorded.
 - Administrative overrides are recorded in the audit log.
 - The audit log is append-only, so records cannot be altered after the fact.
 
