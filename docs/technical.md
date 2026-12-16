@@ -355,9 +355,12 @@ The attribute types above are indicative; the concrete types (including whether 
 | GET       | `/v1/lineup/context`           | Tie Format and the team's Approved Team List                     |
 | POST      | `/v1/lineup/check`             | Run live validation                                              |
 | POST      | `/v1/lineup/submit`            | Submit and run validation                                        |
-| GET       | `/v1/lineup/windows`           | Lineup Windows a team can submit to                              |
-| GET       | `/v1/lineup/windows/{id}`      | A team's current lineup in a Lineup Window                       |
+| GET       | `/v1/lineup/windows`           | Opened Lineup Windows that admit the team or hold its lineup     |
+| GET       | `/v1/lineup/windows/{id}`      | A team's latest lineup in a Lineup Window                        |
+| GET       | `/v1/lineup/teams`             | Every team in the team's tournament, with its association        |
+| GET       | `/v1/lineup/teams/{id}/approved-list` | A team's current Approved Team List, read only            |
 | GET       | `/v1/lineups/{id}`             | A lineup with its check                                          |
+| GET       | `/v1/lineups/{id}/versions`    | Every version of a lineup's team in its Lineup Window            |
 | POST      | `/v1/lineups/{id}/approve`     | Approve lineup (not used by the UI yet)                          |
 | POST      | `/v1/lineups/{id}/flag`        | Flag lineup (not used by the UI yet)                             |
 | POST      | `/v1/lineups/{id}/copied`      | Mark as copied into Tournament Software (not used by the UI yet) |
@@ -442,7 +445,7 @@ The application uses the Next.js App Router with role-protected routes.
 | Tournament, Dashboard                     | `/tournaments`, `/tournaments/[id]`                                                |
 | Lineup Window (Phase B)                   | `/tournaments/[id]/windows/[lineupWindowId]`                                       |
 | Lineup review (Phase B)                   | `/lineups/[lineupId]`                                                              |
-| Team Lineup Windows and builder (Phase B) | `/team`, `/team/windows/[lineupWindowId]/lineup`                                   |
+| Team Lineup Windows and builder (Phase B) | `/team`, `/team/windows/[lineupWindowId]`, `/team/windows/[lineupWindowId]/lineup` |
 | Ranked Team List (Phase A)                | `/tournaments/[id]/lists/[teamId]`                                                 |
 | Review and Protest (Phase A)              | `/tournaments/[id]/lists`                                                          |
 | Administration                            | `/admin`                                                                           |
@@ -480,6 +483,11 @@ See [conventions.md](conventions.md) for how these are applied at the code level
 
 - RBAC with team, association, and tournament scoping.
 - Enforced server-side on every protected request.
+- Every endpoint is one of three kinds (US-47 to US-50):
+  - **Official only:** tournament setup, Lineup Windows and the teams they admit, the dashboard, submissions, lineup review and versions, and team administration. A team session gets 403, an account without the Technical Official role gets 403, and a signed-out caller gets 401.
+  - **Team only:** `/v1/lineup/*`, scoped to the signed-in team's own Approved Team List, Lineup Windows and lineups, plus every team in its tournament and their current Approved Team Lists, read only. An account session gets 403 and a signed-out caller gets 401. A Lineup Window outside the team's tournament, or one with no lineup of its own, gets 404, so it never confirms another team's data exists; so does a team outside the tournament.
+  - **Public:** signing in and out, `GET /v1/auth/me` for any session, the running tournaments and their teams for team sign in (id and name only; a non-official gets 404 outside the tournament's dates), and the health checks.
+- `tests/test_api_permissions.py` records every endpoint as one of these kinds, with a reason for each public one, and fails when an endpoint is not recorded.
 - Administrative overrides are recorded in the audit log.
 - The audit log is append-only, so records cannot be altered after the fact.
 

@@ -187,6 +187,29 @@ def test_patch_rejects_an_end_before_the_start(
     assert response.status_code == 422
 
 
+def test_create_rejects_a_time_without_a_zone(
+    client: TestClient, db_session: Session
+) -> None:
+    login_official(client, db_session)
+    # Without a zone the time is ambiguous, so it is refused, not read as UTC.
+    response = client.post(
+        "/v1/tournaments", json=_payload(starts_at="2026-12-20T00:00:00")
+    )
+    assert response.status_code == 422
+
+
+def test_patch_rejects_a_time_without_a_zone(
+    client: TestClient, db_session: Session
+) -> None:
+    login_official(client, db_session)
+    created = client.post("/v1/tournaments", json=_payload())
+    tournament_id = created.json()["id"]
+    response = client.patch(
+        f"/v1/tournaments/{tournament_id}", json={"ends_at": "2026-12-20T00:00:00"}
+    )
+    assert response.status_code == 422
+
+
 def test_teams_of_a_running_tournament_are_public_and_by_name(
     client: TestClient, db_session: Session
 ) -> None:
@@ -203,6 +226,26 @@ def test_teams_of_a_running_tournament_are_public_and_by_name(
     response = client.get(f"/v1/tournaments/{tournament_id}/teams")
     assert response.status_code == 200
     assert [team["name"] for team in response.json()] == ["Waikato A", "Waikato B"]
+    # Signed out, each team shows only its id and name.
+    assert all(set(team) == {"id", "name"} for team in response.json())
+
+
+def test_teams_of_an_upcoming_tournament_are_hidden_from_all_but_officials(
+    client: TestClient, db_session: Session
+) -> None:
+    now = datetime.now(UTC)
+    tournament_id = make_tournament(
+        db_session,
+        name="Upcoming",
+        starts_at=now + timedelta(days=1),
+        ends_at=now + timedelta(days=2),
+    )
+    make_team(db_session, tournament_id, name="Waikato A")
+    path = f"/v1/tournaments/{tournament_id}/teams"
+    assert client.get(path).status_code == 404
+
+    login_plain(client, db_session)
+    assert client.get(path).status_code == 404
 
 
 def test_teams_of_a_finished_tournament_are_hidden_when_signed_out(

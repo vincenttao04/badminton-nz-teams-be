@@ -12,6 +12,8 @@ Author: Vincent Tao.
 | 22 September 2026 | Vincent Tao | Requirements initial draft. |
 | 24 October 2026 | Vincent Tao | Rescoped around the Phase B first release. Added the unpredictable-draw characteristic; reorganised the requirements into 12 phase-grouped epics; removed the Tie Sheet and substitution stories; added Lineup Windows, access details, the seed, and the review-and-copy; re-triaged MoSCoW. |
 | 9 December 2026 | Vincent Tao | Renamed Round Slot to Lineup Window. |
+| 14 December 2026 | Vincent Tao | Added US-47 to US-49: what each signed-in role can read. |
+| 16 December 2026 | Vincent Tao | Added US-50: a team can read any team's Approved Team List in its tournament. Narrowed US-49 to lineups and results to match. |
 
 ---
 
@@ -332,8 +334,26 @@ As a Team Manager, I want to submit our Tie Lineup for the current round, so tha
 - Given the Lineup Window is open, I can resubmit as often as needed, and the latest submission is the one in effect.
 - Given my lineup has not changed since my last submission, I cannot submit it again, and a repeated submission creates no new version.
 - Given that the Lineup Window has closed, the system no longer accepts further submissions.
+- Given a Lineup Window has closed, or my team is no longer admitted to it, I can still see our latest submission in it, read only. Earlier versions are not shown to teams.
 
 *Source: Solution Outline, Phase B (Lineup Window); Problem Definition, Operational Characteristics.*
+
+#### US-50: View any team's Approved Team List
+
+**Priority:** Should Have
+
+As a Coach, I want to read the Approved Team List of any team in our tournament while building our Tie Lineup, so that I can plan against our opponents.
+
+**Acceptance criteria**
+
+- Given I am signed in as a team, when I open Team lists, then I see every team in our tournament with its association, and none from another tournament.
+- Given I choose a team, then I see its current Approved Team List read only, grouped by Event in tie order, with players and pairs in approved order and no rank numbers.
+- Given I am building a lineup, when I open Team lists and close it again, then my picks are kept.
+- Given a team has no Approved Team List, when I choose it, then I am told it has none.
+- Given a team's Approved Team List has been replaced, when I choose it, then I see the latest version.
+- Given I am signed in as a team, when I ask for another team's lineups or check results, then the request is refused (US-49).
+
+*Source: Rules, Selecting a Tie Lineup; US-14.*
 
 ### Epic 4: Lineup Checking and Handoff
 
@@ -392,6 +412,7 @@ As a Technical Official, I want to review each checked lineup so I can copy the 
 - Given a checked lineup, I can see it in full, pass or flags, laid out the way it is entered into Tournament Software.
 - Given a valid lineup, I can approve it and manually copy it into Tournament Software.
 - Given that I have copied a lineup across, I can mark it as copied to track progress.
+- Given a team submitted more than once in a Lineup Window, I can see every version, newest first, and open any of them.
 
 *Source: Solution Outline, Phase B, review and copy; Solution Boundaries, manual copy with no integration.*
 
@@ -605,6 +626,54 @@ As a Team Manager, I want lost access details reissued, so that we are not locke
 - Given newly issued access details, the previous ones stop working, and the system records who reissued them and when.
 
 *Source: Non-Functional Requirements, reliability and access; Solution Outline, Phase A.*
+
+#### US-47: Keep tournament setup to officials
+
+**Priority:** Must Have
+
+As a Technical Official, I want tournament setups kept to officials, so that teams and other accounts cannot read how a tournament is run.
+
+**Acceptance criteria**
+
+- Given I am signed in as a Technical Official, when I list tournaments or open one, then I see every tournament and its full setup.
+- Given I am signed in as a team, when I list tournaments or open one, then the request is refused.
+- Given I am signed in with an account that has no official role, when I list tournaments or open one, then the request is refused.
+- Given I am signed out, when I sign in as a team, then I can choose from the running tournaments and their teams, which show only each one's name.
+- Given a tournament has finished or not started, when someone who is not an official asks for its teams, then the system shows nothing, as if it did not exist.
+
+*Source: Non-Functional Requirements, access control; US-23.*
+
+#### US-48: Keep Lineup Window details to officials
+
+**Priority:** Must Have
+
+As a Technical Official, I want Lineup Window details and the teams each admits kept to officials, so that a team cannot see which other teams are playing in a window.
+
+**Acceptance criteria**
+
+- Given I am signed in as a Technical Official, when I list a tournament's Lineup Windows, open one, or list the teams it admits, then I see every Lineup Window and its teams.
+- Given I am signed in as a team, when I list a tournament's Lineup Windows, open one, or list the teams it admits, then the request is refused.
+- Given I am signed in as a team, when I open my Lineup Windows page, then I see only the windows that have opened and admit my team or hold my lineup.
+- Given a Lineup Window admits my team, when I view it, then I see its number, description, times and status, but not which other teams it admits.
+
+*Source: Non-Functional Requirements, access control; US-41.*
+
+#### US-49: Keep each team to its own lineups
+
+**Priority:** Must Have
+
+As a Team Manager, I want our lineups and results kept to our team, so that no other team can see them.
+
+**Acceptance criteria**
+
+- Given I am signed in as a team, when I open the lineup context, check a lineup, or view my lineups, then I only ever get my own team's lineups and results. Any team's Approved Team List in my tournament is readable (US-50).
+- Given I am signed in as a team, when I ask for a Lineup Window in another tournament, then the system shows nothing, as if it did not exist.
+- Given I am signed in as a team and another team has submitted in a window we share, when I view that window, then I see only my own lineup, or none if I have not submitted.
+- Given I am signed in as a team, when I try to open, approve, flag, or list the versions of any lineup through the officials' functions, then the request is refused.
+- Given I am signed in as a Technical Official, when I review any team's lineup or its version history, then I can.
+- Given a new function is added to the system, when it is reviewed, then it is recorded as for officials only, for teams only, or public, with a reason for public.
+
+*Source: Non-Functional Requirements, access control; US-23.*
 
 ### Epic 10: Notifications
 
@@ -833,7 +902,7 @@ As a user, I want each lineup to clearly show its current status, so that I alwa
 - **Flexible submission windows.** Submissions are gated by Lineup Windows an official opens and closes. The official can extend a Lineup Window's cut-off or reopen it for specific teams when a Tie overruns, so overruns do not block later Ties.
 - **No integration.** The system works alongside Tournament Software, which has no API. Officials copy approved lineups across by hand.
 - **Audit trail.** Every submission, check, approval, Lineup Window change, copy into Tournament Software, protest, and administrator action is recorded with who did it and when.
-- **Access control.** Each role sees and does only what its role allows.
+- **Access control.** Each role sees and does only what its role allows. Tournament setups and Lineup Window details are for Technical Officials only. A team sees only its own Lineup Windows and lineups, and the Approved Team Lists of the teams in its tournament. Signed out, a person sees only the running tournaments and their team names, to sign in. A team asking for a record outside its own data is told it was not found, so the system never confirms that another team's data exists.
 - **Security.** Each person signs in to their own account, or each team with its access details, and credentials are protected in storage and in transit.
 - **Privacy.** Player data is protected and used only for this process, in line with applicable privacy law such as the New Zealand Privacy Act 2020.
 - **Usability.** The system is simple and intuitive for non-technical users, including senior officials with little tech experience, and it works under time pressure with little training.

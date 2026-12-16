@@ -5,8 +5,8 @@ from fastapi import APIRouter, HTTPException, Response, status
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.api.deps import CurrentTeam, DbSession
-from app.models import Tournament
-from app.models.enums import Event, LineupStatus
+from app.models import Team, Tournament
+from app.models.enums import Event, LineupStatus, LineupWindowStatus
 from app.rules import Entry, Lineup
 from app.rules.results import ValidationResult
 from app.services.lineups import (
@@ -23,8 +23,9 @@ from app.services.lineups import (
 from app.services.team_windows import (
     TeamLineupNotFoundError,
     current_team_lineup,
-    open_team_windows,
+    team_windows,
 )
+from app.services.teams import list_teams
 from app.services.windows import LineupWindowNotFoundError
 
 router = APIRouter(prefix="/lineup", tags=["tie lineup"])
@@ -38,7 +39,12 @@ class PlayerRef(BaseModel):
     full_name: str
 
 
-class ApprovedEntryResponse(BaseModel):
+class EntryResponse(BaseModel):
+    """A player, or a pair, at an event position: on an approved list or in a
+    lineup."""
+
+    model_config = ConfigDict(from_attributes=True)
+
     event: Event
     position: int
     player: PlayerRef
@@ -47,7 +53,7 @@ class ApprovedEntryResponse(BaseModel):
 
 class LineupContextResponse(BaseModel):
     tie_format: dict[Event, int]
-    approved_list: list[ApprovedEntryResponse]
+    approved_list: list[EntryResponse]
 
 
 class LineupEntryInput(BaseModel):
@@ -89,6 +95,10 @@ class TeamLineupWindowResponse(BaseModel):
     # Opening order among all the tournament's Lineup Windows, as officials
     # number them.
     number: int
+    status: LineupWindowStatus
+    # Whether the window admits the team. Only an open window that admits it
+    # takes a lineup from it.
+    admitted: bool
     opens_at: datetime
     closes_at: datetime
     lineup: TeamLineupSummary | None
@@ -99,13 +109,44 @@ class TeamLineupResponse(BaseModel):
     version: int
     status: LineupStatus
     submitted_at: datetime
-    entries: list[LineupEntryInput]
+    entries: list[EntryResponse]
     result: ValidationResult
 
 
 class TeamLineupWindowsResponse(BaseModel):
     tournament_name: str
     windows: list[TeamLineupWindowResponse]
+
+
+class TournamentTeamResponse(BaseModel):
+    id: uuid.UUID
+    name: str
+    association: str
+
+
+class ListedPlayer(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    full_name: str
+
+
+class ListedUnit(BaseModel):
+    """A player, or a pair, on a team's Approved Team List."""
+
+    player: ListedPlayer
+    partner: ListedPlayer | None
+
+
+class ListedEvent(BaseModel):
+    event: Event
+    # In approved order.
+    units: list[ListedUnit]
+
+
+class TeamApprovedListResponse(BaseModel):
+    team: TournamentTeamResponse
+    # Events in tie order. None when the team has no Approved Team List yet.
+    events: list[ListedEvent] | None
 
 
 def _to_lineup(entries: list[LineupEntryInput]) -> Lineup:
@@ -139,19 +180,7 @@ def read_lineup_context(team: CurrentTeam, db: DbSession) -> LineupContextRespon
         raise _no_approved_list() from exc
     return LineupContextResponse(
         tie_format=tie_format.matches_per_event,
-        approved_list=[
-            ApprovedEntryResponse(
-                event=unit.event,
-                position=unit.position,
-                player=PlayerRef.model_validate(unit.player),
-                partner=(
-                    PlayerRef.model_validate(unit.partner)
-                    if unit.partner is not None
-                    else None
-                ),
-            )
-            for unit in units
-        ],
+        approved_list=[EntryResponse.model_validate(unit) for unit in units],
     )
 
 
@@ -221,11 +250,12 @@ def submit_lineup_endpoint(
 
 @router.get("/windows")
 def read_team_windows(team: CurrentTeam, db: DbSession) -> TeamLineupWindowsResponse:
-    """The Lineup Windows the signed-in team can submit to right now."""
+    """The Lineup Windows the signed-in team can see: those that have opened and
+    admit it or hold its lineup, open or closed."""
     tournament = db.get(Tournament, team.tournament_id)
     assert tournament is not None
     windows: list[TeamLineupWindowResponse] = []
-    for item in open_team_windows(db, team):
+    for item in team_windows(db, team):
         assert item.window.id is not None
         lineup = item.lineup
         summary: TeamLineupSummary | None = None
@@ -243,6 +273,8 @@ def read_team_windows(team: CurrentTeam, db: DbSession) -> TeamLineupWindowsResp
                 id=item.window.id,
                 description=item.window.description,
                 number=item.number,
+                status=item.status,
+                admitted=item.admitted,
                 opens_at=item.window.opens_at,
                 closes_at=item.window.closes_at,
                 lineup=summary,
@@ -255,8 +287,7 @@ def read_team_windows(team: CurrentTeam, db: DbSession) -> TeamLineupWindowsResp
 def read_team_lineup(
     lineup_window_id: uuid.UUID, team: CurrentTeam, db: DbSession
 ) -> TeamLineupResponse:
-    """The signed-in team's current lineup in a Lineup Window it can submit to
-    now."""
+    """The signed-in team's latest lineup in a Lineup Window, open or closed."""
     try:
         detail = current_team_lineup(db, team, lineup_window_id)
     except TeamLineupNotFoundError as exc:
@@ -269,23 +300,58 @@ def read_team_lineup(
     lineup = detail.lineup
     assert lineup.id is not None
     assert lineup.created_at is not None
-    entries: list[LineupEntryInput] = []
-    for entry in detail.entries:
-        assert entry.player.id is not None
-        partner_id = entry.partner.id if entry.partner is not None else None
-        entries.append(
-            LineupEntryInput(
-                event=entry.event,
-                position=entry.position,
-                player_id=entry.player.id,
-                partner_id=partner_id,
-            )
-        )
     return TeamLineupResponse(
         id=lineup.id,
         version=lineup.version,
         status=lineup.status,
         submitted_at=lineup.created_at,
-        entries=entries,
+        entries=[EntryResponse.model_validate(entry) for entry in detail.entries],
         result=detail.result,
+    )
+
+
+def _tournament_team(team: Team) -> TournamentTeamResponse:
+    assert team.id is not None
+    return TournamentTeamResponse(
+        id=team.id, name=team.name, association=team.association.name
+    )
+
+
+@router.get("/teams")
+def read_tournament_teams(
+    team: CurrentTeam, db: DbSession
+) -> list[TournamentTeamResponse]:
+    """Every team in the signed-in team's tournament, its own included."""
+    return [_tournament_team(item) for item in list_teams(db, team.tournament_id)]
+
+
+@router.get("/teams/{team_id}/approved-list")
+def read_team_approved_list(
+    team_id: uuid.UUID, team: CurrentTeam, db: DbSession
+) -> TeamApprovedListResponse:
+    """A team's current Approved Team List, read only, for any team in the
+    signed-in team's tournament. Names only: no ranks, lineups or results."""
+    listed = db.get(Team, team_id)
+    if listed is None or listed.tournament_id != team.tournament_id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Team not found"
+        )
+    try:
+        units = list_approved_units(db, team_id)
+    except NoApprovedListError:
+        return TeamApprovedListResponse(team=_tournament_team(listed), events=None)
+    events = [
+        ListedEvent(
+            event=event,
+            units=[
+                ListedUnit.model_validate(unit, from_attributes=True)
+                for unit in sorted(units, key=lambda unit: unit.position)
+                if unit.event == event
+            ],
+        )
+        for event in Event
+    ]
+    return TeamApprovedListResponse(
+        team=_tournament_team(listed),
+        events=[item for item in events if item.units],
     )

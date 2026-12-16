@@ -134,12 +134,45 @@ def tournament_windows(db: Session, tournament_id: uuid.UUID) -> list[LineupWind
     return list(db.exec(statement).all())
 
 
+def latest_lineups(db: Session, team_id: uuid.UUID) -> dict[uuid.UUID, TieLineup]:
+    """The team's current (non-superseded) lineup in each window it has one in,
+    keyed by window id. The same choice as latest_lineup, for every window at
+    once."""
+    statement = (
+        select(TieLineup)
+        .where(
+            TieLineup.team_id == team_id,
+            TieLineup.status != LineupStatus.SUPERSEDED,
+        )
+        .order_by(col(TieLineup.version).desc())
+    )
+    latest: dict[uuid.UUID, TieLineup] = {}
+    for lineup in db.exec(statement).all():
+        latest.setdefault(lineup.lineup_window_id, lineup)
+    return latest
+
+
 def get_lineup(db: Session, lineup_id: uuid.UUID) -> TieLineup:
     """One tie lineup, or raise LineupNotFoundError."""
     lineup = db.get(TieLineup, lineup_id)
     if lineup is None:
         raise LineupNotFoundError
     return lineup
+
+
+def lineup_versions(db: Session, lineup_id: uuid.UUID) -> list[TieLineup]:
+    """Every version the lineup's team submitted in its Lineup Window, newest
+    first. Raises LineupNotFoundError for an unknown id."""
+    lineup = get_lineup(db, lineup_id)
+    statement = (
+        select(TieLineup)
+        .where(
+            TieLineup.lineup_window_id == lineup.lineup_window_id,
+            TieLineup.team_id == lineup.team_id,
+        )
+        .order_by(col(TieLineup.version).desc())
+    )
+    return list(db.exec(statement).all())
 
 
 def lineup_detail(db: Session, lineup_id: uuid.UUID) -> LineupDetail:
